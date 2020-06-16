@@ -8,7 +8,6 @@ use nom::branch::alt;
 use nom::combinator::{value, peek};
 use nom::bytes::complete::tag_no_case;
 
-use super::func::Func;
 use super::{Operator, Token, Stack};
 use super::literal::Literal;
 
@@ -83,7 +82,6 @@ impl<'a> Operator<'a> for VarFuncImpl {
         });
         Ok(acc.div(&Literal::U16(n)).unwrap())
       },
-      _ => unreachable!()
     }.map(|res| stack.push(res))
   }
 
@@ -104,10 +102,10 @@ impl<'a> Operator<'a> for VarFuncImpl {
       Ok(false)
     } else {
       // Compute
-      let res = self.eval(&mut vec)?;
+      self.eval(&mut vec)?;
       assert_eq!(vec.len(), 1);
       // Remove Literals from stack
-      for _ in (0..self.n_args) {
+      for _ in 0..self.n_args {
         stack.pop();
       }
       // Add result to stack

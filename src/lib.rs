@@ -14,58 +14,21 @@
 //! * Explicit cast: ::u8 to_char(..), to_[ui]8/16/2/64(..), to_f32(..), to_f64(..), to_string(..)
 //! * Ternary operator: () ? {} : {}
 //!
-//!
 //! Why a dedicated language:
 //! * easy (and hence fast) to parse
 //! * functional logic => also fast to execute
-// See shunting-yard algo
-// * https://rosettacode.org/wiki/Parsing/Shunting-yard_algorithm#Rust
-// * https://en.wikipedia.org/wiki/Shunting-yard_algorithm
-// See precedence here:
-// * https://en.cppreference.com/w/c/language/operator_precedence
-// See nom parse, with the example of nom-sql
-// * https://github.com/Geal/nom
-//    + functions: https://docs.rs/nom/6.0.0-alpha1/nom/all.html
-// * https://github.com/ms705/nom-sql
 
-// Dynamic library loading
-// * https://docs.rs/libloading/0.6.2/libloading/
-// Plugin
-// * http://adventures.michaelfbryan.com/posts/plugins-in-rust/
-// * https://michael-f-bryan.github.io/rust-ffi-guide/dynamic_loading.html
-// * https://stackoverflow.com/questions/44708483/idiomatic-rust-plugin-system
-
-// Other resources:
-// * https://github.com/likebike/fasteval
-// * https://github.com/google/evcxr/
-// * https://github.com/fengcen/eval (abandoned)
-// * https://github.com/rekka/meval-rs
-// * https://github.com/ISibboI/evalexpr (from a fork of eval)
-// * https://github.com/squiidz/yard
-// * https://github.com/simon-whitehead/rust-yard/
-// Operator precedence in Java:
-// * https://www.quora.com/What-is-the-precedence-of-operators-in-Java
-
-use std::str::{self, FromStr};
-use std::error::Error as StdError;
-use std::num::ParseIntError;
-use std::fmt::{self, Display};
-use std::borrow::{Cow, BorrowMut};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::cell::{RefCell, Cell};
+use std::str;
 use std::rc::Rc;
+use std::cell::Cell;
 
+use nom::IResult;
 use nom::branch::alt;
-use nom::character::complete::{char, alphanumeric1, digit1, line_ending, multispace0, multispace1, one_of, digit0, none_of, space0};
-use nom::character::is_alphanumeric;
-use nom::combinator::{map, not, peek, recognize, value, cut};
-use nom::{IResult, InputLength};
-use nom::bytes::complete::{is_not, tag, tag_no_case, take, take_until, take_while1, escaped_transform, escaped};
-use nom::combinator::opt;
-use nom::error::{ErrorKind, ParseError, context};
-use nom::multi::{fold_many0, many0, many1, fold_many1};
-use nom::sequence::{delimited, pair, preceded, separated_pair, terminated, tuple};
-use nom::lib::std::fmt::Formatter;
+use nom::character::complete::{char, space0};
+use nom::combinator::map;
+use nom::error::ParseError;
+use nom::multi::many1;
+use nom::sequence::delimited;
 
 mod fieldtype;
 mod literal;
@@ -104,6 +67,8 @@ pub fn parse_bool_exp(expr: &str, schema: &TupleSchema) -> Result<ParsedBooleanE
 
 
 // TODO: Add cast/aggregation?/in?
+
+// Build an AST that can be visited implementing the visitor pattern?
 
 // To Generate an AST instead of a RPN:
 // https://stackoverflow.com/questions/53839427/is-it-custumary-to-convert-from-infix-to-postfix-and-then-build-an-ast-on-math-e
@@ -220,7 +185,7 @@ impl<'a> Token<'a> {
         res
     }
 
-    fn try_eval_literal(&mut self, stack: &mut Vec<Token<'a>>, pos: &str) -> Result<bool, String> {
+    fn try_eval_literal(&mut self, stack: &mut Vec<Token<'a>>, _pos: &str) -> Result<bool, String> {
         // println!("Try eval {}; op: {:?}; output: {:?}", pos, &self, stack);
         match self {
             Token::UnaryLogicalOperator(o) => o.try_eval_literal(stack),
@@ -232,7 +197,7 @@ impl<'a> Token<'a> {
             Token::Function(o) => o.try_eval_literal(stack),
             Token::VarFunc(o) => o.try_eval_literal(stack),
             Token::Branch(o) => o.try_eval_literal(stack),
-            _ => Ok(false), //Err(String::from("Oups!!")),
+            _ => Ok(false),
         }
     }
 }
@@ -511,8 +476,8 @@ fn shunting_yard<'a>(tokens: Vec<Token<'a>>) -> Result<Vec<Token<'a>>, String> {
             Token::UnaryRelationalOperator(op) => { // is null, like,
                 shunting_yard_op(token, op, &mut sy)?
             },
-            Token::Function(func) => sy.push_fn(token),
-            Token::VarFuncName(func) => sy.push_fn(token),
+            Token::Function(_) => sy.push_fn(token),
+            Token::VarFuncName(_) => sy.push_fn(token),
             Token::Coma => sy.push_coma()?,
             Token::RightParen => sy.push_right_paren()?,
             Token::QuestionMark => {
@@ -780,7 +745,7 @@ mod tests {
         // Column index
         // assert_eq!(parse_variable::<VerboseError<_>>("$0"), Ok(("", Variable::ColIndex(0))));
 
-        let s = "1";
+        let _s = "1";
         let s = "2*(${Bmag}-${Vmag}) + 1 / sqrt(-asin(3.5 * $2 - 0.5 * sin(sqrt(2))))";
 
 

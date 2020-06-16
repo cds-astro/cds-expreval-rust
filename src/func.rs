@@ -7,11 +7,9 @@ use nom::IResult;
 use nom::error::ParseError;
 use nom::sequence::{terminated, pair};
 use nom::branch::alt;
-use nom::combinator::{value, peek, map};
+use nom::combinator::{value, peek};
 use nom::bytes::complete::tag_no_case;
 use nom::character::complete::{char, space0};
-
-use std::ops::{Add, Sub, Div, Mul};
 
 use super::{Token, Operator, Stack};
 use super::literal::Literal;
@@ -156,7 +154,6 @@ impl<'a> Operator<'a> for Func {
         let right = stack.pop().unwrap();
         exec_float_args(&stack.pop().unwrap(), &right, |f1, f2| f1.atan2(f2), |d1, d2| d1.atan2(d2))
       },
-      _ => unreachable!()
     }.map(|res| stack.push(res))
   }
 
@@ -299,7 +296,6 @@ fn to_f64(arg: &Literal) -> Result<f64, String> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use nom::error::ParseError;
   use nom::error::VerboseError;
 
   #[test]

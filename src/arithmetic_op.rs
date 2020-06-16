@@ -2,16 +2,12 @@
 use nom::{
   IResult,
   branch::alt,
-  combinator::map,
-  bytes::complete::{tag, tag_no_case},
+  combinator::{map, value},
+  bytes::complete::tag,
+  error::ParseError,
 };
-use nom::combinator::{value, opt};
-use nom::error::ParseError;
-use nom::sequence::tuple;
-use nom::character::complete::space0;
 
 use std::ops::{Neg, Add, Sub, Mul, Div, Rem};
-use std::process::Output;
 use std::rc::Rc;
 use std::cell::Cell;
 
@@ -53,6 +49,16 @@ macro_rules! pow_impl {
     }
   };
 }
+macro_rules! powf_impl {
+  ($t:ty, $t2:ty) => {
+    impl Pow for $t {
+      type Output = $t;
+       #[inline]
+       fn pow(self, rhs: $t) -> $t { self.powf(rhs as $t2) }
+    }
+  };
+}
+
 pow_impl!(u8, u32);
 pow_impl!(u16, u32);
 pow_impl!(u32, u32);
@@ -61,8 +67,8 @@ pow_impl!(i8, u32);
 pow_impl!(i16, u32);
 pow_impl!(i32, u32);
 pow_impl!(i64, u32);
-pow_impl!(f32, f32);
-pow_impl!(f64, f64);
+powf_impl!(f32, f32);
+powf_impl!(f64, f64);
 
 
 /// * `unary`: true if the parser is at the position of a possible unary '-' or '+'.
@@ -303,3 +309,40 @@ impl<'a> Operator<'a> for ArithmeticOperator {
     }
   }
 }
+
+
+/*
+fn div<T>() -> impl Fn(T, T) -> T
+  where
+    T: Div<T, Output=T>
+{
+  |l, r| l / r
+}
+
+fn div_l<L, R>() -> impl Fn(L, R) -> L
+  where
+    L: Div<L, Output=L>,
+    R: Into<L>,
+{
+  |l, r| l / r.into()
+}
+
+fn div_r<L, R>() -> impl Fn(L, R) -> R
+  where R: Div<R, Output=R>,
+        L: Into<R>,
+{
+  |l, r| l.into() / r
+}
+
+fn div_lvar<L>(r: L) -> impl Fn(L) -> L
+  where  L: Copy + Div<L, Output=L>,
+{
+  move |l| l / r
+}
+
+fn div_rvar<R>(l: R) -> impl Fn(R) -> R
+  where R: Copy + Div<R, Output=R>,
+{
+  move |r| l / r
+}
+*/

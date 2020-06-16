@@ -2,7 +2,6 @@ use regex::Regex;
 use nom::{
   IResult,
   branch::alt,
-  combinator::map,
   bytes::complete::{tag, tag_no_case},
 };
 use nom::error::{ParseError, ErrorKind};
@@ -255,7 +254,7 @@ impl RelationalOperator {
       (Literal::I64(l), _) => Ok(self.apply(l, &right.to_i64()?)),
       (_, Literal::I64(r)) => Ok(self.apply(&left.to_i64()?, r)),
       (_, _) => Ok(self.apply(&left.to_i64()?, &right.to_i64()?)),
-      _ => Err(format!("Expected: compatible literals. Actual: {:?} and {:?}", &left, &right))
+      // _ => Err(format!("Expected: compatible literals. Actual: {:?} and {:?}", &left, &right))
     }
   }
 

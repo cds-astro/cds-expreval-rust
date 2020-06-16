@@ -1,14 +1,13 @@
-use nom::{IResult, InputTake, Compare, InputLength, InputTakeAtPosition, Slice, Offset, InputIter, AsChar, UnspecializedInput, AsBytes};
+use nom::{IResult, InputTake, Compare, InputLength, InputTakeAtPosition, Slice, Offset, InputIter, AsChar, AsBytes};
 use nom::branch::alt;
-use nom::combinator::{map, cut, value, recognize, opt, complete, map_res};
-use nom::bytes::complete::{tag_no_case, escaped, tag, take};
+use nom::combinator::{map, cut, value, recognize, opt, map_res};
+use nom::bytes::complete::{tag_no_case, tag, take};
 use nom::error::{ParseError, context, ErrorKind};
-use nom::sequence::{delimited, preceded, terminated, pair, tuple};
-use nom::character::complete::{char, none_of, one_of, digit1};
+use nom::sequence::{preceded, terminated, pair, tuple};
+use nom::character::complete::char;
 use nom::lib::std::ops::{RangeFrom, RangeTo};
 
-use std::str::{self, FromStr};
-use std::num::{ParseIntError, ParseFloatError};
+use std::str;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 
@@ -906,7 +905,6 @@ Supports CAST(va AS type) with type a SQL type?
 #[cfg(test)]
 mod tests {
   use super::*;
-  use nom::error::ParseError;
   use nom::error::VerboseError;
 
   #[test]

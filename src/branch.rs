@@ -26,8 +26,8 @@ impl<'a> Operator<'a> for Branch<'a> {
   }
 
   fn eval(&self, stack: &mut Vec<Literal>) -> Result<(), String> {
-    const err: &str = "Eval(). Expected: 1 literal. Actual: empty stack";
-    let literal = stack.pop().ok_or_else(|| String::from(err))?;
+    const ERR: &str = "Eval(). Expected: 1 literal. Actual: empty stack";
+    let literal = stack.pop().ok_or_else(|| String::from(ERR))?;
     if let Literal::Bool(b) = &literal {
       let res = super::eval(if *b { &self.btrue } else { &self.bfals })?;
       stack.push(res);

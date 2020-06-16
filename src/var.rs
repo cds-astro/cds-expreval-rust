@@ -30,8 +30,9 @@ impl Variable<'_> {
     parse_variable::<'a, E>
   }
 
-  pub fn chg_to_colindex(&mut self, col_index: u16) {
-    std::mem::replace(self, Variable::ColIndex(col_index));
+  /// Returns the previously stored value
+  pub fn chg_to_colindex(&mut self, col_index: u16) -> Variable<'_> {
+    std::mem::replace(self, Variable::ColIndex(col_index))
   }
 }
 

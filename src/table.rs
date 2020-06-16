@@ -1,9 +1,8 @@
-
+//! Contains parts specific to relational table
 
 use nom::error::{VerboseError, convert_error};
 
 use std::fmt::Debug;
-use std::time::SystemTime;
 
 use super::var::Variable;
 use super::literal::Literal;
@@ -89,7 +88,7 @@ pub fn parse<'a, T: Table>(expression: &'a str, table: &T) -> Result<TableExp<'a
   let tokens = match Token::lex_parse::<VerboseError<_>>(expression) {
     Err(nom::Err::Error(e))
     | Err(nom::Err::Failure(e)) => Err(convert_error(expression, e)),
-    Err(nom::Err::Incomplete(e)) => Err(String::from("Missing data to be parsed")),
+    Err(nom::Err::Incomplete(e)) => Err(format!("Missing data to be parsed: {:?}", e)),
     Ok((remaining, tokens)) => {
       if remaining.len() > 0 {
         Err(format!("Expression: {}. Unparsed part: {}", expression, remaining))
@@ -142,7 +141,7 @@ pub fn parse2<T: Table>(expression: &str, table: &T) -> Result<Node<T::RowType>,
   let tokens = match Token::lex_parse::<VerboseError<_>>(expression) {
     Err(nom::Err::Error(e))
     | Err(nom::Err::Failure(e)) => Err(convert_error(expression, e)),
-    Err(nom::Err::Incomplete(e)) => Err(String::from("Missing data to be parsed")),
+    Err(nom::Err::Incomplete(e)) =>Err(format!("Missing data to be parsed: {:?}", e)),
     Ok((remaining, tokens)) => {
       if remaining.len() > 0 {
         Err(format!("Expression: {}. Unparsed part: {}", expression, remaining))
@@ -153,7 +152,7 @@ pub fn parse2<T: Table>(expression: &str, table: &T) -> Result<Node<T::RowType>,
   }?;
   //let t1 = now.elapsed().unwrap().as_micros();
   //let now = SystemTime::now();
-  let mut postfix_tokens = shunting_yard(tokens)?;
+  let postfix_tokens = shunting_yard(tokens)?;
   compile(postfix_tokens, table)
 }
 
@@ -162,8 +161,6 @@ pub fn parse2<T: Table>(expression: &str, table: &T) -> Result<Node<T::RowType>,
 mod tests {
   use super::*;
   use crate::literal::Literal;
-  use nom::error::{VerboseError, convert_error};
-  use std::hint::unreachable_unchecked;
   use std::time::SystemTime;
 
   struct DummyTable {}
@@ -178,7 +175,7 @@ mod tests {
       }
     }
 
-    fn datatype(&self, col_index: u16) -> FieldType {
+    fn datatype(&self, _col_index: u16) -> FieldType {
       FieldType::F32
     }
   }
@@ -194,34 +191,34 @@ mod tests {
         }
       )
     }
-    fn field_bool(&self, col_index: u16) -> bool {
+    fn field_bool(&self, _col_index: u16) -> bool {
       unimplemented!()
     }
-    fn field_char(&self, col_index: u16) -> char {
+    fn field_char(&self, _col_index: u16) -> char {
       unimplemented!()
     }
-    fn field_u8(&self, col_index: u16) -> u8 {
+    fn field_u8(&self, _col_index: u16) -> u8 {
       unimplemented!()
     }
-    fn field_u16(&self, col_index: u16) -> u16 {
+    fn field_u16(&self, _col_index: u16) -> u16 {
       unimplemented!()
     }
-    fn field_u32(&self, col_index: u16) -> u32 {
+    fn field_u32(&self, _col_index: u16) -> u32 {
       unimplemented!()
     }
-    fn field_u64(&self, col_index: u16) -> u64 {
+    fn field_u64(&self, _col_index: u16) -> u64 {
       unimplemented!()
     }
-    fn field_i8(&self, col_index: u16) -> i8 {
+    fn field_i8(&self, _col_index: u16) -> i8 {
       unimplemented!()
     }
-    fn field_i16(&self, col_index: u16) -> i16 {
+    fn field_i16(&self, _col_index: u16) -> i16 {
       unimplemented!()
     }
-    fn field_i32(&self, col_index: u16) -> i32 {
+    fn field_i32(&self, _col_index: u16) -> i32 {
       unimplemented!()
     }
-    fn field_i64(&self, col_index: u16) -> i64 {
+    fn field_i64(&self, _col_index: u16) -> i64 {
       unimplemented!()
     }
     fn field_f32(&self, col_index: u16) -> f32 {
@@ -232,56 +229,56 @@ mod tests {
         _ => unreachable!(),
       }
     }
-    fn field_f64(&self, col_index: u16) -> f64 {
+    fn field_f64(&self, _col_index: u16) -> f64 {
       unimplemented!()
     }
-    fn field_str(&self, col_index: u16) -> String {
+    fn field_str(&self, _col_index: u16) -> String {
       unimplemented!()
     }
-    fn field_opt_bool(&self, col_index: u16) -> Option<bool> {
+    fn field_opt_bool(&self, _col_index: u16) -> Option<bool> {
       unimplemented!()
     }
-    fn field_opt_char(&self, col_index: u16) -> Option<char> {
+    fn field_opt_char(&self, _col_index: u16) -> Option<char> {
       unimplemented!()
     }
-    fn field_opt_u8(&self, col_index: u16) -> Option<u8> {
+    fn field_opt_u8(&self, _col_index: u16) -> Option<u8> {
       unimplemented!()
     }
-    fn field_opt_u16(&self, col_index: u16) -> Option<u16> {
+    fn field_opt_u16(&self, _col_index: u16) -> Option<u16> {
       unimplemented!()
     }
-    fn field_opt_u32(&self, col_index: u16) -> Option<u32> {
+    fn field_opt_u32(&self, _col_index: u16) -> Option<u32> {
       unimplemented!()
     }
-    fn field_opt_u64(&self, col_index: u16) -> Option<u64> {
+    fn field_opt_u64(&self, _col_index: u16) -> Option<u64> {
       unimplemented!()
     }
-    fn field_opt_i8(&self, col_index: u16) -> Option<i8> {
+    fn field_opt_i8(&self, _col_index: u16) -> Option<i8> {
       unimplemented!()
     }
-    fn field_opt_i16(&self, col_index: u16) -> Option<i16> {
+    fn field_opt_i16(&self, _col_index: u16) -> Option<i16> {
       unimplemented!()
     }
-    fn field_opt_i32(&self, col_index: u16) -> Option<i32> {
+    fn field_opt_i32(&self, _col_index: u16) -> Option<i32> {
       unimplemented!()
     }
-    fn field_opt_i64(&self, col_index: u16) -> Option<i64> {
+    fn field_opt_i64(&self, _col_index: u16) -> Option<i64> {
       unimplemented!()
     }
-    fn field_opt_f32(&self, col_index: u16) -> Option<f32> {
+    fn field_opt_f32(&self, _col_index: u16) -> Option<f32> {
       unimplemented!()
     }
-    fn field_opt_f64(&self, col_index: u16) -> Option<f64> {
+    fn field_opt_f64(&self, _col_index: u16) -> Option<f64> {
       unimplemented!()
     }
-    fn field_opt_str(&self, col_index: u16) -> Option<String> {
+    fn field_opt_str(&self, _col_index: u16) -> Option<String> {
       unimplemented!()
     }
   }
 
   #[test]
   fn test_dummy() {
-    let s = "2*(${Bmag}-${Vmag}) + 1 / sqrt(-asin(3.5 * $2 - 0.5 * sin(sqrt(2))))";
+    let _s = "2*(${Bmag}-${Vmag}) + 1 / sqrt(-asin(3.5 * $2 - 0.5 * sin(sqrt(2))))";
     let s = "2*(${Bmag}-${Vmag}) + 1 / sqrt(1.0 + 3.5 * $2)";
 
     let now = SystemTime::now();
@@ -343,7 +340,7 @@ mod tests {
         let f1 = row.field(1).to_f32();
         let f2 = row.field(2).to_f64();
         match (f0, f1, f2) {
-          (Ok(f0), Ok(f1), Ok(f2)) => Ok((2.0_f64 * ((f1 - f0) as f64) + 1.0_f64 / (1.0_f64 + 3.5_f64 * f2).sqrt())),
+          (Ok(f0), Ok(f1), Ok(f2)) => Ok(2.0_f64 * ((f1 - f0) as f64) + 1.0_f64 / (1.0_f64 + 3.5_f64 * f2).sqrt()),
           _ => Err(String::from("Unable to get types"))
         }
 

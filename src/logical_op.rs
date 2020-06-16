@@ -1,8 +1,9 @@
+//! Module containing logical operators. 
 
 use nom::{
   IResult,
   branch::alt,
-  combinator::{map, value},
+  combinator::value,
   character::complete::char,
   bytes::complete::{tag, tag_no_case},
   error::ParseError,

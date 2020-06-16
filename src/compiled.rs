@@ -1,16 +1,5 @@
-
-// What about transforming into AST and implementing
-// the Visitor pattern?
-//
-
-
-// stack: buf u8 with right types?
-// => keep vec of constant in a single u8 buffer
-// => keep vec of cumul nbytes of each constant
-// =>
-
 use std::iter::Rev;
-use std::slice::{Iter, IterMut};
+use std::slice::Iter;
 use std::ops::{Div, Add, Sub, Mul, Rem, Neg};
 
 use super::Token;
@@ -20,159 +9,22 @@ use super::fieldtype::FieldType;
 use super::arithmetic_op::{ArithmeticOperator, Pow};
 use crate::arithmetic_op::UnaryArithmeticOperator;
 use crate::var::Variable;
-use crate::compiled::Node::{U32, U16};
 use crate::logical_op::{UnaryLogicalOperator, LogicalOperator};
 use crate::relational_op::{RelationalOperator, UnaryRelationalOperator};
 use crate::func::Func;
 
 /*
-fn div<T>() -> impl Fn(T, T) -> T
-  where
-    T: Div<T, Output=T>
-{
-  |l, r| l / r
-}
-
-fn div_l<L, R>() -> impl Fn(L, R) -> L
-  where
-    L: Div<L, Output=L>,
-    R: Into<L>,
-{
-  |l, r| l / r.into()
-}
-
-fn div_r<L, R>() -> impl Fn(L, R) -> R
-  where R: Div<R, Output=R>,
-        L: Into<R>,
-{
-  |l, r| l.into() / r
-}
-
-fn div_lvar<L>(r: L) -> impl Fn(L) -> L
-  where  L: Copy + Div<L, Output=L>,
-{
-  move |l| l / r
-}
-
-fn div_rvar<R>(l: R) -> impl Fn(R) -> R
-  where R: Copy + Div<R, Output=R>,
-{
-  move |r| l / r
-}
-*/
-
-
-// Eval:
-//   |&Context| -> R
-
-// https://doc.rust-lang.org/reference/types/function-pointer.html
-// type Binop = fn(i32, i32) -> i32;
-
-// https://doc.rust-lang.org/book/ch19-05-advanced-functions-and-closures.html
-// * It’s best to write functions using a generic type and one of the closure traits so 
-//   your functions can accept either functions or closures.
-
-/*
-fn compose<A, B, C, G, F>(f: F, g: G) -> impl Fn(A) -> C
-  where
-    F: Fn(A) -> B,
-    G: Fn(B) -> C,
-{
-  move |x| g(f(x))
-}
-
-
-fn unary_rel_opt<I, O, F>() -> impl Fn(I) -> O
-  where
-    I: &Row,
-    F: Fn(I) -> O,
-{
-
-}
-
-fn compose<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOperator) -> impl Fn(&C) -> T
-  where
-    C: Row,
-    L: Fn(&C) -> LT,
-    R: Fn(&C) -> RT,
-{
-  
-}
-*/
-
-
-fn get<T: Copy, R: Row, O: Fn(T) -> T>(input: T, f: O) -> impl Fn(&R) -> T {
-  move |row| f(input)
-}
-
-
-// Could replace Box<dyn Fn(&C) -> f32>
-// by enum<T> { with constant or Box<dyn ...> }
-/*enum Node<C: Row> {
-  F32(Box<dyn Fn(&C) -> f32>),
-  NullableF32(Box<dyn Fn(&C) -> Option<f32>>),
-}*/
-
-
-
-/*
-enum Node<T> { // T = the type returned by the Node
-  Null,
-  Const(T), // no eval
-  Unary(Fn(Row) -> T), // eval 1, fonction composition
-  Binary(), // eval 2
-  Variadic(), // eval n but all args have the same type
-}
-*/
-
-// C: &Row = constant
-// Left type: ?
-// Right type: ?
-
-
-/*fn var<T>() -> impl Fn(Row) -> T {
-
-}*/
-
-
-
-/*
-https://www.reddit.com/r/rust/comments/bac466/how_to_compose_functions_in_rust/
-https://stackoverflow.com/questions/45786955/how-to-compose-functions-in-rust
-
-https://medium.com/@vikram.fugro/dyn-impl-and-trait-objects-rust-fd7280521bea
-
-fn compose<A, B, C, G, F>(f: F, g: G) -> impl Fn(A) -> C
-where
-    F: Fn(A) -> B,
-    G: Fn(B) -> C,
-{
-    move |x| g(f(x))
-}
-
- */
-
+We could try to use this see if we spare time!!
 enum ConstOrFn<C, T>
   where 
-    C: Row,
-    T: Copy + From<Literal> {
+    C: Row {
   Const(T),
-  Func(fn(&C) -> T)
+  Func(Box<dyn Fn(&C) -> T>)
 }
+*/
 
-/*impl<C, T> ConstOrFn<C, T>
-  where
-    C: Row,
-    T: Copy + From<Literal> {
-  fn func(row: &C) -> T {
-    match 
-  }  
-}*/
-
-
-// pub enum Node<C: 'static + Row> {
 pub enum Node<C: Row> {
-  EOFA, //  End Of variadic Function Arguments
+  EOFA, //  End Of variadic Function Arguments, used only internally as a temporary Node
   Bool(Box<dyn Fn(&C) -> bool>),
   Char(Box<dyn Fn(&C) -> char>),
   U8(Box<dyn Fn(&C) -> u8>),
@@ -231,8 +83,7 @@ impl<C: 'static + Row> Node<C> {
   
   pub fn get_type(&self) -> FieldType {
     match self {
-      Node::EOFA => unreachable!(),
-      // Node::Null => FieldType::Null,
+      Node::EOFA => unreachable!(), // Not supposed to be called
       Node::Bool(_) => FieldType::Bool,
       Node::Char(_) => FieldType::Char,
       Node::U8(_) => FieldType::U8,
@@ -264,8 +115,7 @@ impl<C: 'static + Row> Node<C> {
 
   fn to_opt(self) -> Result<Node<C>, String> {
     match self {
-      Node::EOFA => unreachable!(),
-      // Node::Null => FieldType::Null,
+      Node::EOFA => unreachable!(), // Not supposed to be called
       Node::Bool(f) => Ok(Node::OptBool(Box::new(move |row| Some(f(row))))),
       Node::Char(f) => Ok(Node::OptChar(Box::new(move |row| Some(f(row))))),
       Node::U8(f) => Ok(Node::OptU8(Box::new(move |row| Some(f(row))))),
@@ -279,7 +129,7 @@ impl<C: 'static + Row> Node<C> {
       Node::F32(f) => Ok(Node::OptF32(Box::new(move |row| Some(f(row))))),
       Node::F64(f) => Ok(Node::OptF64(Box::new(move |row| Some(f(row))))),
       Node::String(f) => Ok(Node::OptString(Box::new(move |row| Some(f(row))))),
-      | Node::OptBool(_) // Ok(Node::F64(f)),
+      | Node::OptBool(_)
       | Node::OptChar(_)
       | Node::OptU8(_)
       | Node::OptU16(_) 
@@ -441,62 +291,9 @@ impl<C: 'static + Row> Node<C> {
   }
 }
 
-
-
-
-
-
-fn get_cst_test<C: 'static + Row>(literal: Literal) -> Result<Node<C>, String> {
-  match literal.clone() {
-    Literal::F32(l) => {
-      // let f: fn(&C) -> f32 = |row| l;
-      let f = get_cst_v2::<C, f32>(literal);
-      Ok(Node::<C>::F32(Box::new(f)))
-    },
-    // Literal::F64(l) => Ok(Node::F64(|_| -> l)),
-    _ => Err(String::from("Boudiou!"))
-  }
-}
-
-fn get_cst_test_2<C: 'static + Row>(left: Literal, right: Literal, op: ArithmeticOperator) -> Result<Node<C>, String> {
-  let left= get_cst_test(left)?;
-  let right= get_cst_test(right)?;
-  // Test types, add cast if necessary ...
-  match (left, right) {
-    (Node::F32(l) , Node::F32(r) ) => {
-      Ok(match op {
-        ArithmeticOperator::Add => Node::<C>::F32(Box::new(move |row| l(row) + r(row))),
-        ArithmeticOperator::Sub => Node::<C>::F32(Box::new(move |row| l(row) - r(row))),
-        ArithmeticOperator::Mul => Node::<C>::F32(Box::new(move |row| l(row) * r(row))),
-        ArithmeticOperator::Div => Node::<C>::F32(Box::new(move |row| l(row) / r(row))),
-        ArithmeticOperator::Rem => Node::<C>::F32(Box::new(move |row| l(row) % r(row))),
-      })
-    },
-    _ => todo!()
-  }
-}
-
-fn get_cst_v2<C, T>(literal: Literal) -> impl Fn(&C) -> T
-  where
-    C: 'static + Row,
-    T: Copy + From<Literal>
-{
-  let v = literal.into(); // donne only once!
-  move |_| v
-}
-
-
 // CONSTANTS
 
-fn get_cst<C, T>(literal: Literal) -> impl Fn(&C) -> T
-  where
-    C: Row,
-    T: Copy + From<Literal>
-{
-  let v = literal.into(); // donne only once!
-  move |_| v
-}
-
+// Here we could replace by Const in an enum
 fn get_cst_node<T: Table>(literal: &Literal) -> Result<Node<T::RowType>, String> {
   match literal.clone() {
     Literal::Bool(v) => Ok(Node::<T::RowType>::Bool(Box::new(move |_| v))),
@@ -567,7 +364,6 @@ fn get_var_node<T: Table>(var: &Variable, table: &T) -> Result<Node<T::RowType>,
   }
 }
 
-
 // LOGICAL OP
 // - Unary
 
@@ -578,7 +374,6 @@ fn get_boxed_unary_logical_op<C, F>(arg: F, op: UnaryLogicalOperator) -> Box<dyn
 {
   match op {
     UnaryLogicalOperator::Not => Box::new(move |row| !arg(row)),
-    _ => unreachable!() // Plus is not supposed to be used here
   }
 }
 
@@ -589,7 +384,6 @@ fn get_boxed_unary_logical_op_opt<C, F>(arg: F, op: UnaryLogicalOperator) -> Box
 {
   match op {
     UnaryLogicalOperator::Not => Box::new(move |row| arg(row).map(|r| !r)),
-    _ => unreachable!() // Plus is not supposed to be used here
   }
 }
 
@@ -645,36 +439,8 @@ fn get_boxed_logical_op_opt_both<C, L, R>(left: L, right: R, op: LogicalOperator
 
 // RELATIONAL OP
 // - unary
-/*fn get_boxed_unary_relational_op<C, F, T>(arg: F, op: UnaryRelationalOperator) -> Box<dyn Fn(&C) -> T>
-  where
-    C: 'static + Row,
-    F: 'static + Fn(&C) -> T
-{
-  match op {
-    UnaryArithmeticOperator::Minus => Box::new(move |row| arg(row).neg()),
-    _ => unreachable!() // Plus is not supposed to be used here
-  }
-}*/
-
 
 // - binary
-
-fn get_relational_op<C, L, R, LT, RT>(left: L, right: R, op: RelationalOperator) -> impl Fn(&C) -> bool
-  where
-    C: Row,
-    L: Fn(&C) -> LT,
-    R: Fn(&C) -> RT,
-    LT: PartialOrd<RT>
-{
-  move |row| match op {
-    RelationalOperator::Lt => left(row) < right(row),
-    RelationalOperator::Le =>  left(row) <= right(row),
-    RelationalOperator::Ge =>  left(row) >= right(row),
-    RelationalOperator::Gt =>  left(row) > right(row),
-    RelationalOperator::Eq =>  left(row) == right(row),
-    RelationalOperator::Ne =>  left(row) != right(row),
-  }
-}
 
 fn get_boxed_relational_op<C, L, R, LT, RT>(left: L, right: R, op: RelationalOperator) -> Box<dyn Fn(&C) -> bool>
   where
@@ -747,30 +513,6 @@ fn get_boxed_relational_op_opt_both<C, L, R, LT, RT>(left: L, right: R, op: Rela
 // ARITHMETIC OP
 // - unary
 
-fn get_unary_arithm_op<C, F, T>(arg: F, op: UnaryArithmeticOperator) -> impl Fn(&C) -> T
-  where
-    C: Row,
-    F: Fn(&C) -> T,
-    T: Neg<Output=T>, 
-{
-  move |row| match op {
-    UnaryArithmeticOperator::Minus => arg(row).neg(),
-    _ => unreachable!() // Plus is not supposed to be used here
-  } 
-}
-
-fn get_unary_arithm_op_opt<C, F, T>(arg: F, op: UnaryArithmeticOperator) -> impl Fn(&C) -> Option<T>
-  where
-    C: Row,
-    F: Fn(&C) -> Option<T>,
-    T: Neg<Output=T>,
-{
-  move |row| match op {
-    UnaryArithmeticOperator::Minus => arg(row).map(|r| r.neg()),
-    _ => unreachable!() // Plus is not supposed to be used here
-  }
-}
-
 fn get_boxed_unary_arithm_op<C, F, T>(arg: F, op: UnaryArithmeticOperator) -> Box<dyn Fn(&C) -> T>
   where
     C: 'static + Row,
@@ -796,27 +538,6 @@ fn get_boxed_unary_arithm_op_opt<C, F, T>(arg: F, op: UnaryArithmeticOperator) -
 }
 
 // - binary
-
-fn get_arithm_op<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOperator) -> impl Fn(&C) -> T
-  where
-    C: Row,
-    L: Fn(&C) -> LT,
-    R: Fn(&C) -> RT,
-    LT: Add<RT, Output=T>
-      + Sub<RT, Output=T>
-      + Mul<RT, Output=T>
-      + Div<RT, Output=T>
-      + Rem<RT, Output=T>
-      + Pow<RT, Output=T>
-{
-  move |row| match op {
-    ArithmeticOperator::Add => left(row) + right(row),
-    ArithmeticOperator::Sub => left(row) - right(row),
-    ArithmeticOperator::Mul => left(row) * right(row),
-    ArithmeticOperator::Div => left(row) / right(row),
-    ArithmeticOperator::Rem => left(row) % right(row),
-  }
-}
 
 fn get_boxed_arithm_op<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOperator) -> Box<dyn Fn(&C) -> T>
   where
@@ -901,46 +622,6 @@ fn get_boxed_arithm_op_opt_both<C, L, R, LT, RT, T>(left: L, right: R, op: Arith
     ArithmeticOperator::Rem => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  % r))),
   }
 }
-
-// ok
-fn get_arithm_op_both_const<C, T>(left: Literal, right: Literal, op: ArithmeticOperator) -> impl Fn(&C) -> T
-  where C: Row,
-        T: Copy + From<Literal>
-          + Add<T, Output=T>
-          + Sub<T, Output=T>
-          + Mul<T, Output=T>
-          + Div<T, Output=T>
-          + Rem<T, Output=T>
-          + Pow<T, Output=T> {
-  get_arithm_op(get_cst::<C, T>(left), get_cst::<C, T>(right), op)
-}
-
-fn get_arithm_op_left_const<C, R, T>(left: Literal, right: R, op: ArithmeticOperator) -> impl Fn(&C) -> T
-  where C: Row,
-        R: Fn(&C) -> T,
-        T: Copy + From<Literal>
-        + Add<T, Output=T>
-        + Sub<T, Output=T>
-        + Mul<T, Output=T>
-        + Div<T, Output=T>
-        + Rem<T, Output=T>
-        + Pow<T, Output=T> {
-  get_arithm_op(get_cst::<C, T>(left), right, op)
-}
-
-fn get_op_right_const<C, L, T>(left: L, right: Literal, op: ArithmeticOperator) -> impl Fn(&C) -> T
-  where C: Row,
-        L: Fn(&C) -> T,
-        T: Copy + From<Literal>
-        + Add<T, Output=T>
-        + Sub<T, Output=T>
-        + Mul<T, Output=T>
-        + Div<T, Output=T>
-        + Rem<T, Output=T>
-        + Pow<T, Output=T> {
-  get_arithm_op(left, get_cst::<C, T>(right), op)
-}
-
 
 // FUNC
 // - univar
@@ -1082,29 +763,13 @@ fn double_real_arg_func<T: Table, F, D>(
         (Node::OptF64(f) , Node::OptF64(s)) => Ok(Node::OptF64(Box::new(move |row| f(row).and_then(|f| s(row).map(|s| funcd(f, s)))))),
         _ => unreachable!(),
       },
-    _ => Err(String::from("Incompatible arg for func")),
   }
 }
 
-pub fn compile<T: Table>(mut postfix_tokens: Vec<Token>, table: &T) -> Result<Node<T::RowType>, String> { //} -> impl Fn(&C) -> T { // + 'a ?
-  // Imagine: U64(1) F32(var) F64(2.0) DIV ADD
-
-  // my_ast(&row)
-/*
-  add(cst, cst); // computed before
-  add(cst, func);
-  add(func, cst);
-*/
-  /*
-  let a = div::<f32>();
-  let b = div::<f64>();
-  let c = div_l::<f64, i8>();
-  let d = div_r::<f32, f64>();
-  let c = div_l::<u8, Literal>();
-
- // LITERAL IMPLEMENT FROM!!
-  let r = a(0.23, 0.56);
-*/
+/// Build a single closure to be called from the given list of tokens in the postfix order
+/// (i.e. the input is the output of the shunting-yard algorithm).
+/// The Node is a simple enum containing the the closure associated with its return type.
+pub fn compile<T: Table>(postfix_tokens: Vec<Token>, table: &T) -> Result<Node<T::RowType>, String> {
   compile_recur(&mut postfix_tokens.iter().rev(), table)
 }
 
@@ -1135,7 +800,7 @@ fn compile_recur<T: Table>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<
             Func::Pow => double_real_arg_func(it, table, |f, s| f.powf(s), |f, s| f.powf(s)),
             Func::Atan2 => double_real_arg_func(it, table, |f, s| f.atan2(s), |f, s| f.atan2(s)),
           },
-        Token::VarFunc(v) => {
+        Token::VarFunc(_v) => {
           let mut v: Vec<Node<T::RowType>> = Default::default();
           let mut node = compile_recur(it, table)?;
           while !node.is_eovf() {
@@ -1150,7 +815,7 @@ fn compile_recur<T: Table>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<
           
           // Chek types
           let arg_type = v.first().unwrap().get_type();
-          for i in (1..v.len()) {
+          for i in 1..v.len() {
             if !v[i].get_type().eq(&arg_type) {
               return Err(String::from("Different argument types in same variadic function. Add explicit casts."));
             }
@@ -1503,15 +1168,15 @@ fn to_compatible_type<C: 'static + Row>(left: Node<C>, right: Node<C>) -> Result
     (_, Node::OptU16(_)) => Ok((left.to_i32()?, right.to_i32()?)),
     // Signed integers (i64 already done)
     // - i32
-    (Node::I32(l), _) => Ok((left, right.to_i32()?)),
-    (Node::OptI32(l), _) => Ok((left, right.to_i32()?)),
-    (_, Node::I32(l)) => Ok((left.to_i32()?, right)),
-    (_, Node::OptI32(l)) => Ok((left.to_i32()?, right)),
+    (Node::I32(_), _) => Ok((left, right.to_i32()?)),
+    (Node::OptI32(_), _) => Ok((left, right.to_i32()?)),
+    (_, Node::I32(_)) => Ok((left.to_i32()?, right)),
+    (_, Node::OptI32(_)) => Ok((left.to_i32()?, right)),
     // - i16
-    (Node::I16(l), _) => Ok((left, right.to_i16()?)),
-    (Node::OptI16(l), _) => Ok((left, right.to_i16()?)),
-    (_, Node::I16(l)) => Ok((left.to_i16()?, right)),
-    (_, Node::OptI16(l)) => Ok((left.to_i16()?, right)),
+    (Node::I16(_), _) => Ok((left, right.to_i16()?)),
+    (Node::OptI16(_), _) => Ok((left, right.to_i16()?)),
+    (_, Node::I16(_)) => Ok((left.to_i16()?, right)),
+    (_, Node::OptI16(_)) => Ok((left.to_i16()?, right)),
     // -u8
     (Node::U8(_), _) => Ok((left.to_i16()?, right.to_i16()?)),
     (Node::OptU8(_), _) => Ok((left.to_i16()?, right.to_i16()?)),
