@@ -1,26 +1,36 @@
-# expr-eval
+<meta charset="utf-8"/>
+
+# `expr-eval`
 
 Expreval is another expression evaluator in Rust.  
+
+About
+-----
+
 The purpose is to put constraints to select rows of a relational table (like in a `SQL WHERE` clause)
 and compute new columns on-the-fly from other columns (like in a SQL `SELECT`).
-It supports parts of the SQL syntax (e..g `IS NULL`, `LIKE`, 'AND', 'OR') in addition
+It supports parts of the SQL syntax (e..g `IS NULL`, `LIKE`, `AND`, `OR`) in addition
 to programming language oriented syntax (`&&`,  `||`, ...).
 It supports quite a large bunch of datatypes: `boolean`, `char`, `u8`, `u16`, `u32`, `u64`
 `i8`, `i16`, `i32`, `i64`, `f32`, `f64`, `String`, and one additional nullable/optional type
 for each of those basic types.
 
-## Implementaton insight
+
+Implementaton insight
+---------------------
 
 The expression "compilation" is made of 2 or 3 steps
 * Lexical analysis, based on [nom](https://github.com/Geal/nom).  
-* Infix to postfix conversion using the shunting-yard algortihm. During this steps, an basic evaluation of constant terms is also performed.
+* Infix to postfix conversion using the shunting-yard algortihm. During this steps, a basic evaluation of constant terms is also performed.
 
-Then you can or:
-* Either evaluate the expression using as input a row values
-* Or first perform an additional pass to create an implicit AST based on closure objects (`Box<dyn Closure>`),
-obtnaing in output a (boxed) closure taking a row in input
+Then you can either:
+* evaluate the expression using as input a row values
+* or first perform an additional pass to create an implicit AST based on closure objects (`Box<dyn Closure>`),
+obtaining in output a (boxed) closure taking a row in input
 
-## TODO
+
+TODO list
+---------
 
 * [X] Add column index and column name:  `$i`, `${name}`
 * [X] Add binary relational operators: `<`, '<=', `>`, `>=`, `=`, `==`, `!=`, `<>`, `EQ`, `NE`, `LT`, `LE`, `GE`, `GE`, `EQ`, `NE` (case insensitive)
@@ -35,21 +45,49 @@ obtnaing in output a (boxed) closure taking a row in input
 * [X] Add variadic functions: `cmin`, `cmax`, `cavg`
 * [X] Support pre-computation of constant terms: e.g. `sin(to_radians(45))` is transformed in `0.70710678118654752`
 * [X] Supports kind of compilation for faster evaluation (but not as fast as real compilation)
-* [ ] Add String to types conversion
+* [X] Add String to types conversion: `parseBool`, `parse_bool`, `parseU8/16/32/64`, `parse_u8/16/32/64`, `parseI8/16/32/64`, `parse_i8/16/32/64`, `parseF32`, `parse_f32`, `parseF64`, `parse_f64`
 * [ ] Add format types to String
 * [ ] Add cast operations
 * [ ] Add bitwise operators on integer types
+* [ ] Improve errors! (Make a real error type instead of returning a String)
 
-## Examples
+Examples
+--------
 
 PUT HERE CODE EXAMPLE TI USE THE LIB.
 CSV FILE?
 
-## Benches
+
+Benches
+-------
 
 `cargo test test_dummy --release -- --nocapture`
 
-## Some useful resources
+
+
+License
+-------
+
+Like most projects in Rust, this project is licensed under either of
+
+ * Apache License, Version 2.0, ([LICENSE-APACHE](LICENSE-APACHE) or
+   http://www.apache.org/licenses/LICENSE-2.0)
+ * MIT license ([LICENSE-MIT](LICENSE-MIT) or
+   http://opensource.org/licenses/MIT)
+
+at your option.
+
+
+Contribution
+------------
+
+Unless you explicitly state otherwise, any contribution intentionally submitted
+for inclusion in this project by you, as defined in the Apache-2.0 license,
+shall be dual licensed as above, without any additional terms or conditions.
+
+
+Some useful resources
+---------------------
 
 * [Function pointers](https://doc.rust-lang.org/reference/types/function-pointer.html)
     + `type Binop = fn(i32, i32) -> i32;`
@@ -117,8 +155,8 @@ About the shunting-yard, particulary important information found in th above lin
 > this tells us the arity of the function.
 
 
-
-## Some resources to be looked at for runtime compilation
+Some resources to be looked at for runtime compilation
+------------------------------------------------------
 
 Dynamic library loading
 * [libloading](https://docs.rs/libloading/0.6.2/libloading/)
@@ -128,7 +166,8 @@ Plugins, using `libloading`
 * [This similar post](https://michael-f-bryan.github.io/rust-ffi-guide/dynamic_loading.html)
 * [Stackoverflow question](https://stackoverflow.com/questions/44708483/idiomatic-rust-plugin-system)
 
-## Other related projects in Rust
+Other related projects in Rust
+------------------------------
 
 * [fasteval](https://github.com/likebike/fasteval)
 * [evcxr](https://github.com/google/evcxr/) compile and load results?

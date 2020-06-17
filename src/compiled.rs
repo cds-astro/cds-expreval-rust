@@ -11,6 +11,7 @@ use super::fieldtype::FieldType;
 use crate::logical_op::{UnaryLogicalOperator, LogicalOperator};
 use crate::relational_op::{RelationalOperator, UnaryRelationalOperator};
 use super::arithmetic_op::{ArithmeticOperator, UnaryArithmeticOperator, Pow};
+use std::str::FromStr;
 
 /*
 We could try to use this see if we spare time!!
@@ -289,6 +290,36 @@ impl<C: 'static + Row> Node<C> {
     }
   }
 }
+
+pub trait NodeFrom: Sized {
+  fn node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Self>) -> Node<C>;
+  fn opt_node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Option<Self>>) -> Node<C>;
+}
+
+macro_rules! impl_node_from {
+  ($value:path, $ovalue:path, $t:ty) => {
+    impl NodeFrom for $t {
+      fn node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Self>) -> Node<C> {
+        $value(boxed_closure)
+      }
+      fn opt_node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Option<Self>>) -> Node<C> {
+        $ovalue(boxed_closure)
+      }
+    }
+  }
+}
+
+impl_node_from!(Node::Bool, Node::OptBool, bool);
+impl_node_from!(Node::U8, Node::OptU8, u8);
+impl_node_from!(Node::U16, Node::OptU16, u16);
+impl_node_from!(Node::U32, Node::OptU32, u32);
+impl_node_from!(Node::U64, Node::OptU64, u64);
+impl_node_from!(Node::I8, Node::OptI8, i8);
+impl_node_from!(Node::I16, Node::OptI16, i16);
+impl_node_from!(Node::I32, Node::OptI32, i32);
+impl_node_from!(Node::I64, Node::OptI64, i64);
+impl_node_from!(Node::F32, Node::OptF32, f32);
+impl_node_from!(Node::F64, Node::OptF64, f64);
 
 // CONSTANTS
 
@@ -764,6 +795,43 @@ fn double_real_arg_func<T: Table, F, D>(
   }
 }
 
+fn parse_func<T, O>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<T::RowType>, String>
+  where
+    T: Table,
+    O: FromStr + NodeFrom + Default
+{
+  let elem = compile_recur(it, table)?;
+  match elem {
+    Node::String(f) => {
+      Ok(O::node_from::<T::RowType>(Box::new(move |row| O::from_str(f(row).as_str()).unwrap_or_default())))
+    },
+    _ => Err(String::from("Parse only possible for input String"))
+  }
+}
+
+fn parse_opt_func<T, O>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<T::RowType>, String>
+  where
+    T: Table,
+    O: FromStr + NodeFrom + Default
+{
+  let elem = compile_recur(it, table)?;
+  match elem {
+    Node::String(f) => {
+      Ok(O::opt_node_from::<T::RowType>(
+        Box::new(
+          move |row| O::from_str(f(row).as_str()).ok()
+      )))
+    },
+    Node::OptString(f) => {
+      Ok(O::opt_node_from::<T::RowType>(
+        Box::new(
+          move |row| f(row).map(|s| O::from_str(s.as_str()).ok()).flatten()
+      )))
+    },
+    _ => Err(String::from("Parse only possible for input String or OptString"))
+  }
+}
+
 /// Build a single closure to be called from the given list of tokens in the postfix order
 /// (i.e. the input is the output of the shunting-yard algorithm).
 /// The Node is a simple enum containing the the closure associated with its return type.
@@ -794,6 +862,29 @@ fn compile_recur<T: Table>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<
             Func::Asin => single_real_arg_func(it, table, |f| f.asin(), |d| d.asin()),
             Func::Acos => single_real_arg_func(it, table, |f| f.acos(), |d| d.acos()),
             Func::Atan => single_real_arg_func(it, table, |f| f.atan(), |d| d.atan()),
+            // Parse
+            Func::ParseBool => parse_func::<T, bool>(it, table),
+            Func::ParseU8 => parse_func::<T, u8>(it, table),
+            Func::ParseU16 => parse_func::<T, u16>(it, table),
+            Func::ParseU32 => parse_func::<T, u32>(it, table),
+            Func::ParseU64 => parse_func::<T, u64>(it, table),
+            Func::ParseI8 => parse_func::<T, i8>(it, table),
+            Func::ParseI16 => parse_func::<T, i16>(it, table),
+            Func::ParseI32 => parse_func::<T, i32>(it, table),
+            Func::ParseI64 => parse_func::<T, i64>(it, table),
+            Func::ParseF32 => parse_func::<T, f32>(it, table),
+            Func::ParseF64 => parse_func::<T, f64>(it, table),
+            Func::ParseOptBool => parse_opt_func::<T, bool>(it, table),
+            Func::ParseOptU8 => parse_opt_func::<T, u8>(it, table),
+            Func::ParseOptU16 => parse_opt_func::<T, u16>(it, table),
+            Func::ParseOptU32 => parse_opt_func::<T, u32>(it, table),
+            Func::ParseOptU64 => parse_opt_func::<T, u64>(it, table),
+            Func::ParseOptI8 => parse_opt_func::<T, i8>(it, table),
+            Func::ParseOptI16 => parse_opt_func::<T, i16>(it, table),
+            Func::ParseOptI32 => parse_opt_func::<T, i32>(it, table),
+            Func::ParseOptI64 => parse_opt_func::<T, i64>(it, table),
+            Func::ParseOptF32 => parse_opt_func::<T, f32>(it, table),
+            Func::ParseOptF64 => parse_opt_func::<T, f64>(it, table),
             // 2x f32 or f64 args
             Func::Pow => double_real_arg_func(it, table, |f, s| f.powf(s), |f, s| f.powf(s)),
             Func::Atan2 => double_real_arg_func(it, table, |f, s| f.atan2(s), |f, s| f.atan2(s)),

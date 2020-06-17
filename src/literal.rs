@@ -8,6 +8,7 @@ use nom::character::complete::char;
 use nom::lib::std::ops::{RangeFrom, RangeTo};
 
 use std::str;
+use std::convert::From;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 
@@ -63,6 +64,11 @@ macro_rules! impl_from {
         $value(v) => *v,
         _ => panic!("called `From<&Literal> for u8` on a non `Literal::U8` value")
       }
+    }
+  }
+  impl From<$t> for Literal {
+    fn from(v: $t) -> Self {
+      $value(v)
     }
   }
   }
@@ -187,6 +193,28 @@ impl Literal {
     ArithmeticOperator::Div.literal_apply(&self, other)
   }
 
+  /*pub fn to_none(&self) -> Result<Literal, String> {
+    match self {
+      Literal::Null => Ok(Literal::Null),
+      Literal::Opt(l) => 
+      match l {
+        FieldType::Bool => Literal::Bool(Default::default()),
+        FieldType::Char => Literal::Char(Default::default()),
+        FieldType::U8 => Literal::U8(Default::default()),
+        FieldType::U16 => Literal::U16(Default::default()),
+        FieldType::U32 => Literal::U32(Default::default()),
+        FieldType::U64 => Literal::U64(Default::default()),
+        FieldType::I8 => Literal::I8(Default::default()),
+        FieldType::I16 => Literal::I16(Default::default()),
+        FieldType::I32 => Literal::I32(Default::default()),
+        FieldType::I64 => Literal::I64(Default::default()),
+        FieldType::F32 => Literal::F32(Default::default()),
+        FieldType::F64 => Literal::F64(Default::default()),
+        FieldType::String => Literal::String(Default::default()),
+      }
+      _ => String::from("Non optional can't be tansformed in None!"),
+    }
+  }*/
 
   pub fn to_u16(&self) -> Result<u16, String> {
     match self {

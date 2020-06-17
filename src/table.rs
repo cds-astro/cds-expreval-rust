@@ -131,6 +131,7 @@ mod tests {
   use crate::literal::Literal;
   use std::time::SystemTime;
   use crate::compile_expression;
+  use crate::compiled::Node;
 
   struct DummyTable {}
   
