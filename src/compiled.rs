@@ -3,15 +3,14 @@ use std::slice::Iter;
 use std::ops::{Div, Add, Sub, Mul, Rem, Neg};
 
 use super::Token;
+use crate::func::Func;
+use crate::var::Variable;
 use super::literal::Literal;
 use super::table::{Table, Row};
 use super::fieldtype::FieldType;
-use super::arithmetic_op::{ArithmeticOperator, Pow};
-use crate::arithmetic_op::UnaryArithmeticOperator;
-use crate::var::Variable;
 use crate::logical_op::{UnaryLogicalOperator, LogicalOperator};
 use crate::relational_op::{RelationalOperator, UnaryRelationalOperator};
-use crate::func::Func;
+use super::arithmetic_op::{ArithmeticOperator, UnaryArithmeticOperator, Pow};
 
 /*
 We could try to use this see if we spare time!!
@@ -113,7 +112,7 @@ impl<C: 'static + Row> Node<C> {
     }
   }
 
-  fn to_opt(self) -> Result<Node<C>, String> {
+  fn into_opt(self) -> Result<Node<C>, String> {
     match self {
       Node::EOFA => unreachable!(), // Not supposed to be called
       Node::Bool(f) => Ok(Node::OptBool(Box::new(move |row| Some(f(row))))),
@@ -129,7 +128,7 @@ impl<C: 'static + Row> Node<C> {
       Node::F32(f) => Ok(Node::OptF32(Box::new(move |row| Some(f(row))))),
       Node::F64(f) => Ok(Node::OptF64(Box::new(move |row| Some(f(row))))),
       Node::String(f) => Ok(Node::OptString(Box::new(move |row| Some(f(row))))),
-      | Node::OptBool(_)
+      Node::OptBool(_)
       | Node::OptChar(_)
       | Node::OptU8(_)
       | Node::OptU16(_) 
@@ -146,7 +145,7 @@ impl<C: 'static + Row> Node<C> {
     }
   }
   
-  fn to_f64(self) -> Result<Node<C>, String>{
+  fn into_f64(self) -> Result<Node<C>, String>{
     match self {
       Node::U8(f) => Ok(Node::F64(Box::new(move |row| f(row) as f64))),
       Node::U16(f) => Ok(Node::F64(Box::new(move |row| f(row) as f64))),
@@ -172,7 +171,7 @@ impl<C: 'static + Row> Node<C> {
     }
   }
 
-  fn to_f32(self) -> Result<Node<C>, String>{
+  fn into_f32(self) -> Result<Node<C>, String>{
     match self {
       Node::U8(f) => Ok(Node::F32(Box::new(move |row| f(row) as f32))),
       Node::U16(f) => Ok(Node::F32(Box::new(move |row| f(row) as f32))),
@@ -196,7 +195,7 @@ impl<C: 'static + Row> Node<C> {
     }
   }
 
-  fn to_i64(self) -> Result<Node<C>, String>{
+  fn into_i64(self) -> Result<Node<C>, String>{
     match self {
       Node::U8(f) => Ok(Node::I64(Box::new(move |row| f(row) as i64))),
       Node::U16(f) => Ok(Node::I64(Box::new(move |row| f(row) as i64))),
@@ -218,7 +217,7 @@ impl<C: 'static + Row> Node<C> {
     }
   }
   
-  fn to_i32(self) -> Result<Node<C>, String> {
+  fn into_i32(self) -> Result<Node<C>, String> {
     match self {
       Node::U8(f) => Ok(Node::I32(Box::new(move |row| f(row) as i32))),
       Node::U16(f) => Ok(Node::I32(Box::new(move |row| f(row) as i32))),
@@ -238,7 +237,7 @@ impl<C: 'static + Row> Node<C> {
     }
   }
 
-  fn to_i16(self) -> Result<Node<C>, String> {
+  fn into_i16(self) -> Result<Node<C>, String> {
     match self {
       Node::U8(f) => Ok(Node::I16(Box::new(move |row| f(row) as i16))),
       // Can lose digit!!
@@ -254,7 +253,7 @@ impl<C: 'static + Row> Node<C> {
     }
   }
   
-  fn to_u64(self) -> Result<Node<C>, String>{
+  fn into_u64(self) -> Result<Node<C>, String>{
     match self {
       Node::U8(f) => Ok(Node::U64(Box::new(move |row| f(row) as u64))),
       Node::U16(f) => Ok(Node::U64(Box::new(move |row| f(row) as u64))),
@@ -268,7 +267,7 @@ impl<C: 'static + Row> Node<C> {
     }
   }
   
-  fn to_u32(self) -> Result<Node<C>, String> {
+  fn into_u32(self) -> Result<Node<C>, String> {
     match self {
       Node::U8(f) => Ok(Node::U32(Box::new(move |row| f(row) as u32))),
       Node::U16(f) => Ok(Node::U32(Box::new(move |row| f(row) as u32))),
@@ -280,7 +279,7 @@ impl<C: 'static + Row> Node<C> {
     }
   }
 
-  fn to_u16(self) -> Result<Node<C>, String>{
+  fn into_u16(self) -> Result<Node<C>, String>{
     match self {
       Node::U8(f) => Ok(Node::U16(Box::new(move |row| f(row) as u16))),
       Node::U16(f) => Ok(Node::U16(f)),
@@ -321,8 +320,7 @@ fn get_var_node<T: Table>(var: &Variable, table: &T) -> Result<Node<T::RowType>,
 {
   let field_index = match var {
     Variable::ColName(ref cname) => {
-      let cindex = table.col_index(cname) as u16;
-      cindex
+      table.col_index(cname) as u16
     },
     Variable::ColIndex(ref cindex) => {
       *cindex
@@ -704,25 +702,25 @@ fn double_real_arg_func<T: Table, F, D>(
     (Node::OptF64(f) , Node::OptF64(s)) => Ok(Node::OptF64(Box::new(move |row| f(row).and_then(|f| s(row).map(|s| funcd(f, s)))))),
     // F64 or OptF64 is one is of this type
     (Node::F64(f) , second) => 
-      match second.to_f64()? {
+      match second.into_f64()? {
         Node::F64(s) => Ok(Node::F64(Box::new(move |row| funcd(f(row), s(row))))),
         Node::OptF64(s) => Ok(Node::OptF64(Box::new(move |row| s(row).map(|s| funcd(f(row), s))))),
         _ => unreachable!(),
       },
     (Node::OptF64(f) , second) =>
-      match second.to_f64()? {
+      match second.into_f64()? {
         Node::F64(s) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|f| funcd(f, s(row)))))),
         Node::OptF64(s) => Ok(Node::OptF64(Box::new(move |row| f(row).and_then(|f| s(row).map(|s| funcd(f, s)))))),
         _ => unreachable!(),
       },
     (first, Node::F64(s)) =>
-      match first.to_f64()? {
+      match first.into_f64()? {
         Node::F64(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row), s(row))))),
         Node::OptF64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|f| funcd(f, s(row)))))),
         _ => unreachable!(),
       },
     (first, Node::OptF64(s)) =>
-      match first.to_f64()? {
+      match first.into_f64()? {
         Node::F64(f) => Ok(Node::OptF64(Box::new(move |row| s(row).map(|s| funcd(f(row), s))))),
         Node::OptF64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).and_then(|f| s(row).map(|s| funcd(f, s)))))),
         _ => unreachable!(),
@@ -730,25 +728,25 @@ fn double_real_arg_func<T: Table, F, D>(
     // F32 or OptF32 is one is of this type (F64 already considered before)
     // WARNING: even if other type is i/u64 or i/u32, MAY BE CHANGED IN THE FUTURE!
     (Node::F32(f) , second) =>
-      match second.to_f32()? {
+      match second.into_f32()? {
         Node::F32(s) => Ok(Node::F32(Box::new(move |row| funcf(f(row), s(row))))),
         Node::OptF32(s) => Ok(Node::OptF32(Box::new(move |row| s(row).map(|s| funcf(f(row), s))))),
         _ => unreachable!(),
       },
     (Node::OptF32(f) , second) =>
-      match second.to_f32()? {
+      match second.into_f32()? {
         Node::F32(s) => Ok(Node::OptF32(Box::new(move |row| f(row).map(|f| funcf(f, s(row)))))),
         Node::OptF32(s) => Ok(Node::OptF32(Box::new(move |row| f(row).and_then(|f| s(row).map(|s| funcf(f, s)))))),
         _ => unreachable!(),
       },
     (first, Node::F32(s)) =>
-      match first.to_f32()? {
+      match first.into_f32()? {
         Node::F32(f) => Ok(Node::F32(Box::new(move |row| funcf(f(row), s(row))))),
         Node::OptF32(f) => Ok(Node::OptF32(Box::new(move |row| f(row).map(|f| funcf(f, s(row)))))),
         _ => unreachable!(),
       },
     (first, Node::OptF32(s)) =>
-      match first.to_f32()? {
+      match first.into_f32()? {
         Node::F32(f) => Ok(Node::OptF32(Box::new(move |row| s(row).map(|s| funcf(f(row), s))))),
         Node::OptF32(f) => Ok(Node::OptF32(Box::new(move |row| f(row).and_then(|f| s(row).map(|s| funcf(f, s)))))),
         _ => unreachable!(),
@@ -756,7 +754,7 @@ fn double_real_arg_func<T: Table, F, D>(
     // Else (no F32, no F64) => use F32 for 1 or 2 bytes type and f64 for 4 and 8 byte types?
     // So far, simpler to use f64 everywhere...
     (first, second) =>
-      match (first.to_f64()?, second.to_f64()?) {
+      match (first.into_f64()?, second.into_f64()?) {
         (Node::F64(f) , Node::F64(s)) => Ok(Node::F64(Box::new(move |row| funcd(f(row), s(row))))),
         (Node::F64(f) , Node::OptF64(s)) => Ok(Node::OptF64(Box::new(move |row| s(row).map(|s| funcd(f(row), s))))),
         (Node::OptF64(f) , Node::F64(s)) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|f| funcd(f, s(row)))))),
@@ -815,8 +813,8 @@ fn compile_recur<T: Table>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<
           
           // Chek types
           let arg_type = v.first().unwrap().get_type();
-          for i in 1..v.len() {
-            if !v[i].get_type().eq(&arg_type) {
+          for n in v.iter().skip(1) {
+            if !n.get_type().eq(&arg_type) {
               return Err(String::from("Different argument types in same variadic function. Add explicit casts."));
             }
           }
@@ -1037,9 +1035,9 @@ fn compile_recur<T: Table>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<
           let (mut btrue, mut bfals) = to_compatible_type(btrue, bfals)?;
           // If one is optional, ensure that the other is also optional
           if btrue.is_opt() {
-            bfals = bfals.to_opt()?;
+            bfals = bfals.into_opt()?;
           } else if bfals.is_opt() {
-            btrue = btrue.to_opt()?;
+            btrue = btrue.into_opt()?;
           }
           // Get the condition test
           let elem = compile_recur(it, table)?;
@@ -1093,58 +1091,58 @@ fn compile_recur<T: Table>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<
 fn to_compatible_type<C: 'static + Row>(left: Node<C>, right: Node<C>) -> Result<(Node<C>, Node<C>), String> {
   match (&left, &right) {
     // Stronger types
-    (Node::F64(_), _) => Ok((left, right.to_f64()?)),
-    (Node::OptF64(_), _) => Ok((left, right.to_f64()?)),
-    (_, Node::F64(_)) => Ok((left.to_f64()?, right)),
-    (_, Node::OptF64(_)) => Ok((left.to_f64()?, right)),
-    (Node::F32(_), _) => Ok((left, right.to_f32()?)),
-    (Node::OptF32(_), _) => Ok((left, right.to_f32()?)),
-    (_, Node::F32(_)) => Ok((left.to_f32()?, right)),
-    (_, Node::OptF32(_)) => Ok((left.to_f32()?, right)),
-    (Node::I64(_), _) => Ok((left, right.to_i64()?)),
-    (Node::OptI64(_), _) => Ok((left, right.to_i64()?)),
-    (_, Node::I64(_)) => Ok((left.to_i64()?, right)),
-    (_, Node::OptI64(_)) => Ok((left.to_i64()?, right)),
+    (Node::F64(_), _) => Ok((left, right.into_f64()?)),
+    (Node::OptF64(_), _) => Ok((left, right.into_f64()?)),
+    (_, Node::F64(_)) => Ok((left.into_f64()?, right)),
+    (_, Node::OptF64(_)) => Ok((left.into_f64()?, right)),
+    (Node::F32(_), _) => Ok((left, right.into_f32()?)),
+    (Node::OptF32(_), _) => Ok((left, right.into_f32()?)),
+    (_, Node::F32(_)) => Ok((left.into_f32()?, right)),
+    (_, Node::OptF32(_)) => Ok((left.into_f32()?, right)),
+    (Node::I64(_), _) => Ok((left, right.into_i64()?)),
+    (Node::OptI64(_), _) => Ok((left, right.into_i64()?)),
+    (_, Node::I64(_)) => Ok((left.into_i64()?, right)),
+    (_, Node::OptI64(_)) => Ok((left.into_i64()?, right)),
     // Unsigned integers
     //- u64
     (Node::U64(_), Node::U64(_)) => Ok((left, right)),
-    (Node::U64(_), Node::U32(_)) => Ok((left, right.to_u64()?)),
-    (Node::U64(_), Node::U16(_)) => Ok((left, right.to_u64()?)),
-    (Node::U64(_), Node::U8(_)) => Ok((left, right.to_u64()?)),
+    (Node::U64(_), Node::U32(_)) => Ok((left, right.into_u64()?)),
+    (Node::U64(_), Node::U16(_)) => Ok((left, right.into_u64()?)),
+    (Node::U64(_), Node::U8(_)) => Ok((left, right.into_u64()?)),
     (Node::U64(_), Node::OptU64(_)) => Ok((left, right)),
-    (Node::U64(_), Node::OptU32(_)) => Ok((left, right.to_u64()?)),
-    (Node::U64(_), Node::OptU16(_)) => Ok((left, right.to_u64()?)),
-    (Node::U64(_), Node::OptU8(_)) => Ok((left, right.to_u64()?)),
+    (Node::U64(_), Node::OptU32(_)) => Ok((left, right.into_u64()?)),
+    (Node::U64(_), Node::OptU16(_)) => Ok((left, right.into_u64()?)),
+    (Node::U64(_), Node::OptU8(_)) => Ok((left, right.into_u64()?)),
     (Node::OptU64(_), Node::U64(_)) => Ok((left, right)),
-    (Node::OptU64(_), Node::U32(_)) => Ok((left, right.to_u64()?)),
-    (Node::OptU64(_), Node::U16(_)) => Ok((left, right.to_u64()?)),
-    (Node::OptU64(_), Node::U8(_)) => Ok((left, right.to_u64()?)),
+    (Node::OptU64(_), Node::U32(_)) => Ok((left, right.into_u64()?)),
+    (Node::OptU64(_), Node::U16(_)) => Ok((left, right.into_u64()?)),
+    (Node::OptU64(_), Node::U8(_)) => Ok((left, right.into_u64()?)),
     (Node::OptU64(_), Node::OptU64(_)) => Ok((left, right)),
-    (Node::OptU64(_), Node::OptU32(_))=> Ok((left, right.to_u64()?)),
-    (Node::OptU64(_), Node::OptU16(_)) => Ok((left, right.to_u64()?)),
-    (Node::OptU64(_), Node::OptU8(_)) => Ok((left, right.to_u64()?)),
+    (Node::OptU64(_), Node::OptU32(_))=> Ok((left, right.into_u64()?)),
+    (Node::OptU64(_), Node::OptU16(_)) => Ok((left, right.into_u64()?)),
+    (Node::OptU64(_), Node::OptU8(_)) => Ok((left, right.into_u64()?)),
     // - u32
     (Node::U32(_), Node::U32(_)) => Ok((left, right)),
-    (Node::U32(_), Node::U16(_)) => Ok((left, right.to_u32()?)),
-    (Node::U32(_), Node::U8(_)) => Ok((left, right.to_u32()?)),
+    (Node::U32(_), Node::U16(_)) => Ok((left, right.into_u32()?)),
+    (Node::U32(_), Node::U8(_)) => Ok((left, right.into_u32()?)),
     (Node::U32(_), Node::OptU32(_)) => Ok((left, right)),
-    (Node::U32(_), Node::OptU16(_)) => Ok((left, right.to_u32()?)),
-    (Node::U32(_), Node::OptU8(_)) => Ok((left, right.to_u32()?)),
-    (Node::OptU32(_), Node::U32(_)) => Ok((left, right.to_u32()?)),
-    (Node::OptU32(_), Node::U16(_)) => Ok((left, right.to_u32()?)),
-    (Node::OptU32(_), Node::U8(_)) => Ok((left, right.to_u32()?)),
+    (Node::U32(_), Node::OptU16(_)) => Ok((left, right.into_u32()?)),
+    (Node::U32(_), Node::OptU8(_)) => Ok((left, right.into_u32()?)),
+    (Node::OptU32(_), Node::U32(_)) => Ok((left, right.into_u32()?)),
+    (Node::OptU32(_), Node::U16(_)) => Ok((left, right.into_u32()?)),
+    (Node::OptU32(_), Node::U8(_)) => Ok((left, right.into_u32()?)),
     (Node::OptU32(_), Node::OptU32(_))=> Ok((left, right)),
-    (Node::OptU32(_), Node::OptU16(_)) => Ok((left, right.to_u32()?)),
-    (Node::OptU32(_), Node::OptU8(_)) => Ok((left, right.to_u32()?)),
+    (Node::OptU32(_), Node::OptU16(_)) => Ok((left, right.into_u32()?)),
+    (Node::OptU32(_), Node::OptU8(_)) => Ok((left, right.into_u32()?)),
     // - u16
     (Node::U16(_), Node::U16(_)) => Ok((left, right)),
-    (Node::U16(_), Node::U8(_)) => Ok((left, right.to_u16()?)),
+    (Node::U16(_), Node::U8(_)) => Ok((left, right.into_u16()?)),
     (Node::U16(_), Node::OptU16(_)) => Ok((left, right)),
-    (Node::U16(_), Node::OptU8(_)) => Ok((left, right.to_u16()?)),
+    (Node::U16(_), Node::OptU8(_)) => Ok((left, right.into_u16()?)),
     (Node::OptU16(_), Node::U16(_)) => Ok((left, right)),
-    (Node::OptU16(_), Node::U8(_)) => Ok((left, right.to_u16()?)),
+    (Node::OptU16(_), Node::U8(_)) => Ok((left, right.into_u16()?)),
     (Node::OptU16(_), Node::OptU16(_)) => Ok((left, right)),
-    (Node::OptU16(_), Node::OptU8(_)) => Ok((left, right.to_u16()?)),
+    (Node::OptU16(_), Node::OptU8(_)) => Ok((left, right.into_u16()?)),
     // - u8
     (Node::U8(_), Node::U8(_)) => Ok((left, right)),
     (Node::U8(_), Node::OptU8(_)) => Ok((left, right)),
@@ -1152,36 +1150,36 @@ fn to_compatible_type<C: 'static + Row>(left: Node<C>, right: Node<C>) -> Result
     (Node::OptU8(_), Node::OptU8(_)) => Ok((left, right)),
     // Else unsigned vs signed
     // - u64
-    (Node::U64(_), _) => Ok((left.to_i64()?, right.to_i64()?)),
-    (Node::OptU64(_), _) => Ok((left.to_i64()?, right.to_i64()?)),
-    (_, Node::U64(_)) => Ok((left.to_i64()?, right.to_i64()?)),
-    (_, Node::OptU64(_)) => Ok((left.to_i64()?, right.to_i64()?)),
+    (Node::U64(_), _) => Ok((left.into_i64()?, right.into_i64()?)),
+    (Node::OptU64(_), _) => Ok((left.into_i64()?, right.into_i64()?)),
+    (_, Node::U64(_)) => Ok((left.into_i64()?, right.into_i64()?)),
+    (_, Node::OptU64(_)) => Ok((left.into_i64()?, right.into_i64()?)),
     // - u32
-    (Node::U32(_), _) => Ok((left.to_i64()?, right.to_i64()?)),
-    (Node::OptU32(_), _) => Ok((left.to_i64()?, right.to_i64()?)),
-    (_, Node::U32(_)) => Ok((left.to_i64()?, right.to_i64()?)),
-    (_, Node::OptU32(_)) => Ok((left.to_i64()?, right.to_i64()?)),
+    (Node::U32(_), _) => Ok((left.into_i64()?, right.into_i64()?)),
+    (Node::OptU32(_), _) => Ok((left.into_i64()?, right.into_i64()?)),
+    (_, Node::U32(_)) => Ok((left.into_i64()?, right.into_i64()?)),
+    (_, Node::OptU32(_)) => Ok((left.into_i64()?, right.into_i64()?)),
     // -u16
-    (Node::U16(_), _) => Ok((left.to_i32()?, right.to_i32()?)),
-    (Node::OptU16(_), _) => Ok((left.to_i32()?, right.to_i32()?)),
-    (_, Node::U16(_)) => Ok((left.to_i32()?, right.to_i32()?)),
-    (_, Node::OptU16(_)) => Ok((left.to_i32()?, right.to_i32()?)),
+    (Node::U16(_), _) => Ok((left.into_i32()?, right.into_i32()?)),
+    (Node::OptU16(_), _) => Ok((left.into_i32()?, right.into_i32()?)),
+    (_, Node::U16(_)) => Ok((left.into_i32()?, right.into_i32()?)),
+    (_, Node::OptU16(_)) => Ok((left.into_i32()?, right.into_i32()?)),
     // Signed integers (i64 already done)
     // - i32
-    (Node::I32(_), _) => Ok((left, right.to_i32()?)),
-    (Node::OptI32(_), _) => Ok((left, right.to_i32()?)),
-    (_, Node::I32(_)) => Ok((left.to_i32()?, right)),
-    (_, Node::OptI32(_)) => Ok((left.to_i32()?, right)),
+    (Node::I32(_), _) => Ok((left, right.into_i32()?)),
+    (Node::OptI32(_), _) => Ok((left, right.into_i32()?)),
+    (_, Node::I32(_)) => Ok((left.into_i32()?, right)),
+    (_, Node::OptI32(_)) => Ok((left.into_i32()?, right)),
     // - i16
-    (Node::I16(_), _) => Ok((left, right.to_i16()?)),
-    (Node::OptI16(_), _) => Ok((left, right.to_i16()?)),
-    (_, Node::I16(_)) => Ok((left.to_i16()?, right)),
-    (_, Node::OptI16(_)) => Ok((left.to_i16()?, right)),
+    (Node::I16(_), _) => Ok((left, right.into_i16()?)),
+    (Node::OptI16(_), _) => Ok((left, right.into_i16()?)),
+    (_, Node::I16(_)) => Ok((left.into_i16()?, right)),
+    (_, Node::OptI16(_)) => Ok((left.into_i16()?, right)),
     // -u8
-    (Node::U8(_), _) => Ok((left.to_i16()?, right.to_i16()?)),
-    (Node::OptU8(_), _) => Ok((left.to_i16()?, right.to_i16()?)),
-    (_, Node::U8(_)) => Ok((left.to_i16()?, right.to_i16()?)),
-    (_, Node::OptU8(_)) => Ok((left.to_i16()?, right.to_i16()?)),
+    (Node::U8(_), _) => Ok((left.into_i16()?, right.into_i16()?)),
+    (Node::OptU8(_), _) => Ok((left.into_i16()?, right.into_i16()?)),
+    (_, Node::U8(_)) => Ok((left.into_i16()?, right.into_i16()?)),
+    (_, Node::OptU8(_)) => Ok((left.into_i16()?, right.into_i16()?)),
     // -i8
     (Node::I8(_), Node::I8(_)) => Ok((left, right)),
     (Node::I8(_), Node::OptI8(_)) => Ok((left, right)),

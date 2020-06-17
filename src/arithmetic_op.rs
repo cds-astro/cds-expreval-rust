@@ -79,7 +79,7 @@ pub fn parse_arithmetic_op<'a, E>(unary: Rc<Cell<bool>>) -> impl Fn(&'a str) -> 
   let uref2 = unary.clone();
   let uref3 = unary.clone();
   let uref4 = unary.clone();
-  let uref5 = unary.clone();
+  let uref5 = unary;
   alt((
     map(tag("+"), move |_| if uref1.get() {
         Token::UnaryArithmeticOperator(UnaryArithmeticOperator::Plus)

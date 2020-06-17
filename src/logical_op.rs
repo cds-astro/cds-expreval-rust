@@ -158,7 +158,7 @@ impl<'a> Operator<'a> for LogicalOperator {
     let left = stack.pop().unwrap();
     if let (Literal::Bool(l), Literal::Bool(r)) = (&left, &right) {
       stack.push(Literal::Bool(self.apply(*l, *r)));
-      return Ok(());
+      Ok(())
     } else {
       Err(format!("Expected: 2x literal bool. Actual: {:?} and {:?}", &left, &right))
     }

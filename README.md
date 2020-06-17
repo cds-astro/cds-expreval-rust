@@ -1,16 +1,24 @@
 # expr-eval
 
 Expreval is another expression evaluator in Rust.  
-The purpose is to parse expression to select rows of a relational table
-and compute new columns on-the-fly.
-It partly supports the SQL syntax (`IS NULL`, `LIKE`, 'AND', 'OR') in addition
-to a more programming language oriented syntax (`&&`,  `||`, ...).
+The purpose is to put constraints to select rows of a relational table (like in a `SQL WHERE` clause)
+and compute new columns on-the-fly from other columns (like in a SQL `SELECT`).
+It supports parts of the SQL syntax (e..g `IS NULL`, `LIKE`, 'AND', 'OR') in addition
+to programming language oriented syntax (`&&`,  `||`, ...).
+It supports quite a large bunch of datatypes: `boolean`, `char`, `u8`, `u16`, `u32`, `u64`
+`i8`, `i16`, `i32`, `i64`, `f32`, `f64`, `String`, and one additional nullable/optional type
+for each of those basic types.
 
-## Techno
+## Implementaton insight
 
-The lexer is based on nom.  
-The shunting-yard algortihm is used together with a first evaluation of constant term.  
-Post compilation is base on trait objects (`Box<dyn Closure>`).
+The expression "compilation" is made of 2 or 3 steps
+* Lexical analysis, based on [nom](https://github.com/Geal/nom).  
+* Infix to postfix conversion using the shunting-yard algortihm. During this steps, an basic evaluation of constant terms is also performed.
+
+Then you can or:
+* Either evaluate the expression using as input a row values
+* Or first perform an additional pass to create an implicit AST based on closure objects (`Box<dyn Closure>`),
+obtnaing in output a (boxed) closure taking a row in input
 
 ## TODO
 
@@ -26,9 +34,16 @@ Post compilation is base on trait objects (`Box<dyn Closure>`).
     + conversion: `to_degrees`, `to_radians`, `to_deg`, `to_rad`, `toDegrees`, `toRadians`, `toDeg`, `toRad`
 * [X] Add variadic functions: `cmin`, `cmax`, `cavg`
 * [X] Support pre-computation of constant terms: e.g. `sin(to_radians(45))` is transformed in `0.70710678118654752`
-* [X] Support kind of compilation for faster evaluation (but not as fast as real compilation)
-* [ ] Add cast operators
-* [ ] Add bitwise operators
+* [X] Supports kind of compilation for faster evaluation (but not as fast as real compilation)
+* [ ] Add String to types conversion
+* [ ] Add format types to String
+* [ ] Add cast operations
+* [ ] Add bitwise operators on integer types
+
+## Examples
+
+PUT HERE CODE EXAMPLE TI USE THE LIB.
+CSV FILE?
 
 ## Benches
 
@@ -56,10 +71,52 @@ fn compose<A, B, C, G, F>(f: F, g: G) -> impl Fn(A) -> C
 * Shunting-yard algo:
     + [Wikipedia](https://en.wikipedia.org/wiki/Shunting-yard_algorithm)
     + [Rosetta code](https://rosettacode.org/wiki/Parsing/Shunting-yard_algorithm#Rust)
+    + [WCIPEG](http://wcipeg.com/wiki/Shunting_yard_algorithm) and [this](http://wcipeg.com/wiki/Shunting_yard_algorithm/foo.hs)
+    + [ReedBeta](http://www.reedbeta.com/blog/the-shunting-yard-algorithm/)
 * Parsing
     + [nom](https://github.com/Geal/nom)
     + [nom functions](https://docs.rs/nom/6.0.0-alpha1/nom/all.html)
     + [nom-sql](https://github.com/ms705/nom-sql)
+
+About the shunting-yard, particulary important information found in th above links
+
+### Unary operators
+
+> A unary minus sign does not cause any operators to be popped from the stack.
+> This is because, in the postfix output, the unary minus sign will always immediately follow
+> its operand (whereas it always immediately precedes it in the infix), so no other operators
+>  can be popped before it at this point.
+
+> It should also be pointed out that the unary minus sign is usually treated as though it
+> has higher precedence than * and /
+
+### Functions
+
+> Infix expressions often contain not only basic operands and parentheses but also more complex
+> mathematical functions such as gcd(20,12). These are not hard to parse, either.
+> When a function name like gcd is encountered, it is pushed onto the stack; immediately afterward,
+> the following opening parenthesis will also be pushed onto the stack. Each comma behaves like
+> a closing parenthesis, because it completes a subexpression—except that it does not cause the
+> opening parenthesis to be popped. When the closing parenthesis is finally encountered,
+> the opening parenthesis is popped, and if the top of the stack is now a function name,
+> it too is popped, and transferred to the output stream.
+
+### Variadic functions
+
+> Variadic functions (that is, functions that do not have a fixed arity, but can take varying
+> numbers of arguments) present an especial difficulty. Like the unary and binary minus signs,
+> these may cause ambiguity once converted into postfix, so we must find some way to tag such
+> functions in the postfix output so that the evaluator can determine how many of the preceding
+> arguments belong to them. Note that, unlike in the case of the unary and binary minus signs,
+> we cannot determine in advance while scanning the input how many arguments the function is taking.
+> The easiest way to handle this is to maintain a second stack, which we might call the arity stack.
+> Every time we encounter a function name, we push the number 1 onto the arity stack. Every time we
+> encounter a comma, we increment the number on the top of the arity stack, since the comma
+> indicates another argument to the function. Finally, when it comes time to pop off the function
+> name from the operator stack, we also pop the number off the top of the arity stack;
+> this tells us the arity of the function.
+
+
 
 ## Some resources to be looked at for runtime compilation
 

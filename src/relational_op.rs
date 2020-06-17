@@ -43,7 +43,7 @@ pub enum LikeType {
 
 impl LikeType {
 
-  pub fn apply(&self, arg: &String) -> bool {
+  pub fn apply(&self, arg: &str) -> bool {
     match self {
       LikeType::Equals(s) => arg.eq(s),
       LikeType::StartsWith(s) => arg.starts_with(s),
@@ -75,7 +75,7 @@ impl UnaryRelationalOperator {
       map_res(
         tuple((tag_no_case("LIKE"), space1, alt((parse_string_db_quote, parse_string_sp_quote)))),
         |(_, _, mut cow)| to_like_type(&mut cow)
-          .map(|l| UnaryRelationalOperator::Like(l))
+          .map(UnaryRelationalOperator::Like)
           .map_err(|_| nom::Err::Error(E::from_error_kind(input, ErrorKind::RegexpMatch))
         )
       )

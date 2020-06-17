@@ -64,16 +64,16 @@ impl<'a> Operator<'a> for VarFuncImpl {
   fn eval(&self, stack: &mut Vec<Literal>) -> Result<(), String> {
     // &stack.pop().unwrap()
     match &self.vfunc {
-      VarFunc::CMin => Ok((0..self.n_args).into_iter()
+      VarFunc::CMin => Ok((0..self.n_args)
         .map(|_| stack.pop().unwrap())
         .filter(|l| l.is_finite() && !l.is_null())
         .min().unwrap_or(Literal::Null)),
-      VarFunc::CMax => Ok((0..self.n_args).into_iter()
+      VarFunc::CMax => Ok((0..self.n_args)
         .map(|_| stack.pop().unwrap())
         .filter(|l| l.is_finite() && !l.is_null())
         .max().unwrap_or(Literal::Null)),
       VarFunc::CAvg => {
-        let (acc, n) = (0..self.n_args).into_iter()
+        let (acc, n) = (0..self.n_args)
           .map(|_| stack.pop().unwrap())
           .fold((Literal::F32(0.0), 0_u16), |(acc, n), x| if x.is_null() {
             (acc, n)
@@ -86,7 +86,7 @@ impl<'a> Operator<'a> for VarFuncImpl {
   }
 
   fn try_eval_literal(&mut self, stack: &mut Vec<Token<'a>>) -> Result<bool, String> {
-    let mut vec: Vec<Token> = (0..self.n_args).into_iter()
+    let mut vec: Vec<Token> = (0..self.n_args)
       .filter_map(|i| stack.topn(i as usize))
       .collect();
     if vec.len() != self.n_args as usize {

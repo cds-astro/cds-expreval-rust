@@ -475,7 +475,7 @@ fn in_double_quotes<'a, E: ParseError<&'a str>>(buf: &'a str) -> IResult<&str, C
     // else you can directly use this solution:
     // https://users.rust-lang.org/t/solved-nom5-parse-a-string-containing-escaped-quotes-and-delimited-by-quotes/32818
     // (I don't like useless false affectations so I changed it, at the cost of an additional branch)
-    let mut charit = buf[..to].char_indices().into_iter();
+    let mut charit = buf[..to].char_indices();
     while let Some((_, ch)) = charit.next() {
       if ch == '\\' {
         let nch = charit.next().unwrap().1;
@@ -535,7 +535,7 @@ fn in_single_quotes<'a, E: ParseError<&'a str>>(buf: &'a str) -> IResult<&str, C
     // else you can directly use this solution:
     // https://users.rust-lang.org/t/solved-nom5-parse-a-string-containing-escaped-quotes-and-delimited-by-quotes/32818
     // (I don't like useless false affectations so I changed it, at the cost of an additional branch)
-    let mut charit = buf[..to].char_indices().into_iter();
+    let mut charit = buf[..to].char_indices();
     while let Some((_, ch)) = charit.next() {
       if ch == '\\' {
         let nch = charit.next().unwrap().1;
@@ -604,28 +604,28 @@ fn parse_uint<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
       tag_no_case("0b"),
       map_res(bin_digit1, |s: I| {
         let s = str::from_utf8(s.as_bytes()).unwrap().replace("_", "");
-        u64::from_str_radix(&s, 2).map(|v| Literal::U64(v))
+        u64::from_str_radix(&s, 2).map(Literal::U64)
       })
     ),
     preceded(
       tag_no_case("0o"),
       map_res(oct_digit_1, |s: I| {
         let s = str::from_utf8(s.as_bytes()).unwrap().replace("_", "");
-        u64::from_str_radix(&s, 8).map(|v| Literal::U64(v))
+        u64::from_str_radix(&s, 8).map(Literal::U64)
       })
     ),
     preceded(
       tag_no_case("0x"),
       map_res(hex_digit_1, |s: I| {
         let s = str::from_utf8(s.as_bytes()).unwrap().replace("_", "");
-        u64::from_str_radix(&s, 16).map(|v| Literal::U64(v))
+        u64::from_str_radix(&s, 16).map(Literal::U64)
       })
     ),
     map_res(recognize(pair(single_digit_but_0(), opt(dec_digit_1))), |s: I| {
       str::from_utf8(s.as_bytes()).unwrap()
         .replace("_", "")
         .parse::<u64>()
-        .map(|v| Literal::U64(v))
+        .map(Literal::U64)
     }),
     value(Literal::U64(0), char('0'))
   ))
@@ -834,7 +834,7 @@ fn parse_dec_float<I, E>() -> impl Fn(I) -> IResult<I,  Literal, E>
     |s: I| str::from_utf8(s.as_bytes()).unwrap()
       .replace("_", "")
       .parse::<f64>()
-      .map(|v| Literal::F64(v))
+      .map(Literal::F64)
   )
 }
 
@@ -872,7 +872,7 @@ fn parse_sci_float<I, E>() -> impl Fn(I) -> IResult<I,  Literal, E>
     |s: I| str::from_utf8(s.as_bytes()).unwrap()
       .replace("_", "")
       .parse::<f64>()
-      .map(|v| Literal::F64(v))
+      .map(Literal::F64)
   )
 }
 

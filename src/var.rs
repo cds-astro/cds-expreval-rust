@@ -41,8 +41,8 @@ fn parse_variable<'a, E>(input: &'a str) -> IResult<&'a str, Variable<'a>, E>
   where E: ParseError<&'a str>,
 {
   alt((
-    map(parse_column_name, |cn| Variable::ColName(cn)),
-    map(parse_column_index, |ci| Variable::ColIndex(ci)),
+    map(parse_column_name, Variable::ColName),
+    map(parse_column_index, Variable::ColIndex),
   ))(input)
 }
 

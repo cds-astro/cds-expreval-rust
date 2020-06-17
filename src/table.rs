@@ -8,7 +8,6 @@ use super::var::Variable;
 use super::literal::Literal;
 use super::{Token, shunting_yard};
 use super::fieldtype::FieldType;
-use crate::compiled::{compile, Node};
 
 pub trait Table {
   type RowType: 'static + Row;
@@ -82,43 +81,34 @@ impl TableExp<'_> {
 }
 
 
-
-pub fn parse<'a, T: Table>(expression: &'a str, table: &T) -> Result<TableExp<'a>, String>{
-  //let now = SystemTime::now();
+pub(crate) fn parse<'a, T: Table>(expression: &'a str, table: &T) -> Result<TableExp<'a>, String> {
   let tokens = match Token::lex_parse::<VerboseError<_>>(expression) {
     Err(nom::Err::Error(e))
     | Err(nom::Err::Failure(e)) => Err(convert_error(expression, e)),
     Err(nom::Err::Incomplete(e)) => Err(format!("Missing data to be parsed: {:?}", e)),
     Ok((remaining, tokens)) => {
-      if remaining.len() > 0 {
-        Err(format!("Expression: {}. Unparsed part: {}", expression, remaining))
-      } else {
+      if remaining.is_empty() {
         Ok(tokens)
+      } else {
+        Err(format!("Expression: {}. Unparsed part: {}", expression, remaining))
       }
     },
   }?;
-  //let t1 = now.elapsed().unwrap().as_micros();
-  //let now = SystemTime::now();
+
   let mut postfix_tokens = shunting_yard(tokens)?;
-  //let t2 = now.elapsed().unwrap().as_micros();
   // Here add method to chek types, add casts if necessary, ... ??
-  //let now = SystemTime::now();
   let mut token_and_field_index = Vec::new();
   for (token_index, token) in postfix_tokens.iter_mut().enumerate() {
-    // .filter(|(i, t)| if let &Token::Variable(_) = *t { true } else { false } ) {
     if let Token::Variable(var) = token {
       let field_index = match var {
         Variable::ColName(ref cname) => {
-          let cindex = table.col_index(cname) as u16;
-          // var.chg_to_colindex(cindex);
-          cindex
+          table.col_index(cname) as u16
         },
         Variable::ColIndex(ref cindex) => {
           *cindex
         }
       };
       token_and_field_index.push(TokenAndFieldIndex::new(token_index as u16, field_index));
-      // println!("i: {}, token: {:?}", i, t);
     }
   }
   // Replace Var by Default Literal of the good type (thus only the inside of the literal will need modifications)
@@ -127,8 +117,6 @@ pub fn parse<'a, T: Table>(expression: &'a str, table: &T) -> Result<TableExp<'a
       Literal::get_default(&table.datatype(tfi.field_index))
     );
   }
-  //let t3 = now.elapsed().unwrap().as_micros();
-  //println!("t1: {}, t2: {}, t3: {}", t1, t2, t3);
   Ok(
     TableExp {
       postfix_tokens,
@@ -137,36 +125,17 @@ pub fn parse<'a, T: Table>(expression: &'a str, table: &T) -> Result<TableExp<'a
   )
 }
 
-pub fn parse2<T: Table>(expression: &str, table: &T) -> Result<Node<T::RowType>, String> {
-  let tokens = match Token::lex_parse::<VerboseError<_>>(expression) {
-    Err(nom::Err::Error(e))
-    | Err(nom::Err::Failure(e)) => Err(convert_error(expression, e)),
-    Err(nom::Err::Incomplete(e)) =>Err(format!("Missing data to be parsed: {:?}", e)),
-    Ok((remaining, tokens)) => {
-      if remaining.len() > 0 {
-        Err(format!("Expression: {}. Unparsed part: {}", expression, remaining))
-      } else {
-        Ok(tokens)
-      }
-    },
-  }?;
-  //let t1 = now.elapsed().unwrap().as_micros();
-  //let now = SystemTime::now();
-  let postfix_tokens = shunting_yard(tokens)?;
-  compile(postfix_tokens, table)
-}
-
-
 #[cfg(test)]
 mod tests {
   use super::*;
   use crate::literal::Literal;
   use std::time::SystemTime;
+  use crate::compile_expression;
 
   struct DummyTable {}
   
   impl Table for DummyTable {
-    type RowType = (f32, f32, f32);
+    type RowType = [f32; 3];
     fn col_index(&self, col_name: &str) -> usize {
       match col_name {
         "Vmag" => 0,
@@ -180,16 +149,16 @@ mod tests {
     }
   }
 
-  impl Row for (f32, f32, f32) {
+  impl Row for [f32; 3] {
     fn field(&self, col_index: u16) -> Literal {
-      Literal::F32(
-        match col_index {
+      Literal::F32(self[col_index as usize])
+        /*match col_index {
           0 => self.0,
           1 => self.1,
           2 => self.2,
           _ => unreachable!(),
         }
-      )
+      )*/
     }
     fn field_bool(&self, _col_index: u16) -> bool {
       unimplemented!()
@@ -222,12 +191,13 @@ mod tests {
       unimplemented!()
     }
     fn field_f32(&self, col_index: u16) -> f32 {
-      match col_index {
+      self[col_index as usize]
+      /*match col_index {
         0 => self.0,
         1 => self.1,
         2 => self.2,
         _ => unreachable!(),
-      }
+      }*/
     }
     fn field_f64(&self, _col_index: u16) -> f64 {
       unimplemented!()
@@ -290,15 +260,16 @@ mod tests {
 
 
     let now = SystemTime::now();
-    let node = parse2(s, &DummyTable{}).unwrap();
+    let node = compile_expression(s, &DummyTable{}).unwrap();
     println!("Parse 2 in: {} mus", now.elapsed().unwrap().as_micros());
     
     let n = 10_000_000;
-    let rows: Vec<(f32, f32, f32)> = (0..n).map(|i| (0.1 * i as f32, 0.2 * i as f32, 0.3 * i as f32)).collect();
+    // let rows: Vec<(f32, f32, f32)> = (0..n).map(|i| (0.1 * i as f32, 0.2 * i as f32, 0.3 * i as f32)).collect();
+    let rows: Vec<[f32; 3]> = (0..n).map(|i| [0.1 * i as f32, 0.2 * i as f32, 0.3 * i as f32]).collect();
 
     let now = SystemTime::now();
     let sum = rows.iter()
-      .map(|row| (2.0_f64 * ((row.1 - row.0) as f64) + 1.0_f64 / (1.0_f64 + 3.5_f64 * row.2 as f64).sqrt()))
+      .map(|row| (2.0_f64 * ((row[1] - row[0]) as f64) + 1.0_f64 / (1.0_f64 + 3.5_f64 * row[2] as f64).sqrt()))
       .sum::<f64>();
     println!("Sum = {:?}; in: {} s", sum, now.elapsed().unwrap().as_secs_f32());
 
@@ -310,13 +281,6 @@ mod tests {
           .sum::<f64>();
         println!("Sum = {:?}; in: {} s with compiled version!", sum, now.elapsed().unwrap().as_secs_f32());
       },
-      /*Node::OptF32(f) => {
-        let now = SystemTime::now();
-        let sum = rows.iter()
-          .map(|row| f(row) as f64)
-          .sum::<f64>();
-        println!("Sum = {:?}; in: {} s", sum, now.elapsed().unwrap().as_secs_f32());
-      }*/
       _ => todo!(),
     }
     
@@ -328,9 +292,6 @@ mod tests {
       .map(|r| r.to_f64())
       .filter_map(Result::ok)
       .sum::<f64>();
-      //.filter_map(Result::ok)
-      //.map(|r| r.unwrap()) // safe because we filter map before
-      //.sum::<f64>();
     println!("Sum = {:?}; in: {} s with interpreted version", sum, now.elapsed().unwrap().as_secs_f32());
 
     let now = SystemTime::now();
@@ -349,22 +310,16 @@ mod tests {
       .sum::<f64>();
     println!("Sum = {:?}; in: {} s", sum, now.elapsed().unwrap().as_secs_f32());
     
-    // println!("Node type: {:?}", node.get_type());
-    
-    
+    // cargo test test_dummy --release -- --nocapture
+    // Parse in: 237 mus
+    // Result: TableExp { postfix_tokens: [Literal(U64(2)), Literal(F32(0.0)), Literal(F32(0.0)), ArithmeticOperator(Sub), ArithmeticOperator(Mul), Literal(U64(1)), Literal(F64(1.0)), Literal(F64(3.5)), Literal(F32(0.0)), ArithmeticOperator(Mul), ArithmeticOperator(Add), Function(Sqrt), ArithmeticOperator(Div), ArithmeticOperator(Add)], token_and_field_index: [TokenAndFieldIndex { token_index: 1, field_index: 1 }, TokenAndFieldIndex { token_index: 2, field_index: 0 }, TokenAndFieldIndex { token_index: 8, field_index: 2 }] }
+    // Parse 2 in: 234 mus
+    // Sum = 9999999167798.836; in: 0.07698209 s
+    // Sum = 9999999167798.836; in: 0.33245635 s with compiled version!
+    // Sum = 9999999167798.836; in: 3.5907526 s with interpreted version
+    // Sum = 9999999167798.836; in: 0.33600184 s
 
-    // TEST EVAL PERF,
-    // SUPPORT OPTION (i.e. NULL VALUES)
-
-    // assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::F64(-59.99999999999999))]));
-
-    // 100x slower!! (destop)
-    // Idea: stack = a single [u8] ?
     
-    // New compiled version only 4 time slower (laptop)
-    // 0.3 s for 1e7 rows
-    // => 30 s for 1e9 rows
-    // => 1.5s for 1e9 rows with 20 threads!!
   }
 }
 
