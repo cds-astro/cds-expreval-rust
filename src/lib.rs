@@ -28,23 +28,25 @@ use nom::character::complete::{char, space0};
 use nom::combinator::map;
 use nom::error::{ParseError, VerboseError, convert_error};
 use nom::multi::many1;
-use nom::sequence::delimited;
+use nom::sequence::{delimited, tuple};
 
-mod fieldtype;
-mod literal;
+pub mod fieldtype;
+pub mod literal;
+pub mod table;
+pub mod compiled;
 mod var;
 mod func;
+mod cast;
 mod var_func;
 mod branch;
 mod logical_op;
 mod relational_op;
 mod arithmetic_op;
-mod table;
-mod compiled;
 
 use self::literal::Literal;
 use self::var::Variable;
 use self::func::Func;
+use self::cast::Cast;
 use self::var_func::{VarFunc, VarFuncImpl};
 use self::branch::Branch;
 use self::logical_op::{UnaryLogicalOperator, LogicalOperator};
@@ -52,6 +54,7 @@ use self::relational_op::{RelationalOperator, UnaryRelationalOperator};
 use self::arithmetic_op::{UnaryArithmeticOperator, ArithmeticOperator, parse_arithmetic_op};
 use crate::table::{Table, TableExp};
 use crate::compiled::{Node, compile};
+use nom::bytes::complete::tag_no_case;
 
 /*
 pub fn parse_bool_exp(expr: &str, schema: &TupleSchema) -> Result<ParsedBooleanExpr, Error> {
@@ -102,13 +105,7 @@ pub enum Token<'a> {
   VarFunc(VarFuncImpl),
   // Expression
 //   Operator(Operator),
-
-  // Operators
-  // -- cast operators CAST => MAY LOOSE PRECISION!! (Needed when From not implemented!)
-  //     -- SQL style: CAST(xx, cast) = function
-  //     -- PSQL style: xx::cast
-  //     -- Java style: (cast) (xx)
-  //     -- Rust style: xxcast
+  Cast(Cast),
   UnaryLogicalOperator(UnaryLogicalOperator),
   LogicalOperator(LogicalOperator),
   UnaryRelationalOperator(UnaryRelationalOperator),
@@ -155,6 +152,7 @@ impl<'a> Token<'a> {
     let uref8 = unary.clone();
     let uref9 = unary.clone();
     let uref10 = unary.clone();
+    let uref11 = unary.clone();
     many1(
       delimited(
           space0,
@@ -164,6 +162,12 @@ impl<'a> Token<'a> {
           value(Token::Coma, char(',')),*/
           map(char('('), move |_| {
             uref1.set(true);
+            Token::LeftParen
+          }),
+          // Consider the cast function like a single left parenthesis
+          // since its content is (VAR AS TYPE) 
+          map(tuple((tag_no_case("CAST"), space0, char('('))), move |_| {
+            uref11.set(true);
             Token::LeftParen
           }),
           map(char(')'), move |_| {
@@ -188,6 +192,7 @@ impl<'a> Token<'a> {
           }),
           // Either 2 consecutive literal => addition OR place this after arithm_op but => no way to detect negative values...
           // map(Literal::parse, move |l| { uref5.set(false); Token::Literal(l) } ), // look for simple expr to be able to parse a+b (+b must not be detected as a litteral)
+          map(Cast::parse, Token::Cast),
           map(Func::parse, Token::Function), // function name only
           map(VarFunc::parse, Token::VarFuncName), // variadic function name only
           map(UnaryRelationalOperator::parse, Token::UnaryRelationalOperator),
@@ -228,6 +233,7 @@ impl<'a> Token<'a> {
       Token::UnaryArithmeticOperator(o) => o.try_eval_literal(stack),
       Token::ArithmeticOperator(o) => o.try_eval_literal(stack),
       Token::Function(o) => o.try_eval_literal(stack),
+      Token::Cast(o) => o.try_eval_literal(stack),
       Token::VarFunc(o) => o.try_eval_literal(stack),
       Token::Branch(o) => o.try_eval_literal(stack),
       _ => Ok(false),
@@ -467,6 +473,7 @@ pub fn shunting_yard<'a>(tokens: Vec<Token<'a>>) -> Result<Vec<Token<'a>>, Strin
       Token::UnaryRelationalOperator(op) => { // is null, like,
         shunting_yard_op(token, op, &mut sy)?
       }
+      Token::Cast(op) => shunting_yard_op(token, op, &mut sy)?,
       Token::Function(_) => sy.push_fn(token),
       Token::VarFuncName(_) => sy.push_fn(token),
       Token::Coma => sy.push_coma()?,
@@ -512,11 +519,13 @@ fn shunting_yard_op<'a, O: Operator<'a>>(
     match top {
       Token::LeftParen | Token::Colon => break,
       Token::LogicalOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
+      Token::Cast(cast_op) => if in_shunting_yard_op(&operator, cast_op, sy)? { break; },
       Token::UnaryRelationalOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
       Token::RelationalOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
       Token::ArithmeticOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
       Token::UnaryArithmeticOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
       Token::Function(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
+      Token::QuestionMark => break,
       /*Token::QuestionMark => { // right-to_left, precedence = 13
         let q = operator.precedence();
         if (p < q) || (p == q && operator.is_left_associative()) {
@@ -566,6 +575,7 @@ pub fn eval(postfix_tokens: &[Token]) -> Result<literal::Literal, String> {
     match token {
       Token::Literal(l) => stack.push(l.clone()),
       Token::Function(f) => f.eval(&mut stack)?,
+      Token::Cast(f) => f.eval(&mut stack)?,
       Token::UnaryLogicalOperator(f) => f.eval(&mut stack)?,
       Token::LogicalOperator(f) => f.eval(&mut stack)?,
       Token::UnaryRelationalOperator(f) => f.eval(&mut stack)?,

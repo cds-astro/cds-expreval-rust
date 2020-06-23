@@ -47,22 +47,22 @@ impl Ord for Literal {
   }
 }
 
-// MACRO POUR IMPLEMENTER TOUT LES FROM!!
+// Macro made to implement From type on Literal
 macro_rules! impl_from {
   ($value:path, $t:ty) => {
   impl From<Literal> for $t {
     fn from(literal: Literal) -> Self {
       match literal {
         $value(v) => v,
-        _ => panic!("called `From<&Literal> for u8` on a non `Literal::U8` value")
+        _ => panic!("Called `From<Literal> for {}` on {}", std::any::type_name::<$t>(), std::any::type_name::<Self>())
       }
     }
   }
   impl From<&Literal> for $t {
     fn from(literal: &Literal) -> Self {
       match literal {
-        $value(v) => *v,
-        _ => panic!("called `From<&Literal> for u8` on a non `Literal::U8` value")
+        $value(v) => v.clone(),
+        _ => panic!("Called `From<&Literal> for {}` on {}", std::any::type_name::<$t>(), std::any::type_name::<Self>())
       }
     }
   }
@@ -86,28 +86,36 @@ impl_from!(Literal::I32, i32);
 impl_from!(Literal::I64, i64);
 impl_from!(Literal::F32, f32);
 impl_from!(Literal::F64, f64);
-// impl_from!(Literal::String, String);
+impl_from!(Literal::String, String);
 // Option<Literal> ?
 
-
-/*impl From<Literal> for u8 {
-  fn from(literal: Literal) -> Self {
-    match literal {
-      Literal::U8(v) => v,
-      _ => panic!("called `From<&Literal> for u8` on a non `Literal::U8` value")
+macro_rules! cast_fn {
+  ($fname:ident, $t:ty, $sel:ident) => {
+    pub fn $fname(&$sel) -> Result<Literal, String> {
+      match $sel {
+        Literal::Bool(v) => Ok((*v as u8 as $t).into()),
+        Literal::Char(v) => Ok((*v as u32 as $t).into()),
+        Literal::U8(v) => Ok((*v as $t).into()),
+        Literal::U16(v) => Ok((*v as $t).into()),
+        Literal::U32(v) => Ok((*v as $t).into()),
+        Literal::U64(v) => Ok((*v as $t).into()),
+        Literal::I8(v) => Ok((*v as $t).into()),
+        Literal::I16(v) => Ok((*v as $t).into()),
+        Literal::I32(v) => Ok((*v as $t).into()),
+        Literal::I64(v) => Ok((*v as $t).into()),
+        Literal::F32(v) => Ok((*v as $t).into()),
+        Literal::F64(v) => Ok((*v as $t).into()),
+        Literal::Opt(opt) =>
+          Ok(Literal::Opt(
+            opt.as_ref()
+              .map(|l| l.$fname().map(Box::new))
+              .transpose()?
+          )),
+        _ => Err(format!("Datatype {:?} can't be cast to {}!", &$sel, std::any::type_name::<$t>()))
+      }
     }
-  }
+  };
 }
-impl From<&Literal> for u8 {
-  fn from(literal: &Literal) -> Self {
-    match literal {
-      Literal::U8(v) => *v,
-      _ => panic!("called `From<&Literal> for u8` on a non `Literal::U8` value")
-    }
-  }
-}*/
-
-
 
 // Improve casts using the `cast` crate: https://crates.io/crates/cast ?
 impl Literal {
@@ -299,8 +307,82 @@ impl Literal {
       _ => Err(format!("Datatype {:?} can't be cast to f64!", &self))
     }
   }
-
+  
+  pub fn as_bool(&self) -> Result<Literal, String> {
+    match self {
+      Literal::Bool(v) => Ok((*v).into()),
+      Literal::Char(v) => Ok((*v != 'F').into()),
+      Literal::U8(v) => Ok((*v != 0).into()),
+      Literal::U16(v) => Ok((*v != 0).into()),
+      Literal::U32(v) => Ok((*v != 0).into()),
+      Literal::U64(v) => Ok((*v != 0).into()),
+      Literal::I8(v) => Ok((*v != 0).into()),
+      Literal::I16(v) => Ok((*v != 0).into()),
+      Literal::I32(v) => Ok((*v != 0).into()),
+      Literal::I64(v) => Ok((*v != 0).into()),
+      Literal::Opt(opt) =>
+        Ok(Literal::Opt(
+          opt.as_ref()
+            .map(|l| l.as_bool().map(Box::new))
+            .transpose()?
+        )),
+      _ => Err(format!("Datatype {:?} can't be cast to Boolean!", &self))
+    }
+  }
+  pub fn as_char(&self) -> Result<Literal, String> {
+    match self {
+      Literal::Bool(v) => Ok((if *v { 'T'} else { 'F' }).into()),
+      Literal::Char(v) => Ok((*v).into()),
+      Literal::U8(v) => Ok(((*v) as char).into()),
+      //Literal::U16(v) => Ok(((*v) as char).into()),
+      //Literal::U32(v) => Ok(((*v) as char).into()), look at https://doc.rust-lang.org/std/char/fn.from_u32.html
+      //Literal::U64(v) => Ok(((*v) as char).into()),
+      Literal::Opt(opt) =>
+        Ok(Literal::Opt(
+          opt.as_ref()
+            .map(|l| l.as_char().map(Box::new))
+            .transpose()?
+        )),
+      _ => Err(format!("Datatype {:?} can't be cast to Character!", &self))
+    }
+  }
+  cast_fn!(as_u8, u8, self);
+  cast_fn!(as_u16, u16, self);
+  cast_fn!(as_u32, u32, self);
+  cast_fn!(as_u64, u64, self);
+  cast_fn!(as_i8, i8, self);
+  cast_fn!(as_i16, i16, self);
+  cast_fn!(as_i32, i32, self);
+  cast_fn!(as_i64, i64, self);
+  cast_fn!(as_f32, f32, self);
+  cast_fn!(as_f64, f64, self);
+  pub fn as_string(&self) -> Result<Literal, String> {
+    match self {
+      Literal::Bool(v) => Ok((*v).to_string().into()), // or format!("{}", v).into()
+      Literal::Char(v) => Ok((*v).to_string().into()),
+      Literal::U8(v) => Ok((*v).to_string().into()),
+      Literal::U16(v) => Ok((*v).to_string().into()),
+      Literal::U32(v) => Ok((*v).to_string().into()),
+      Literal::U64(v) => Ok((*v).to_string().into()),
+      Literal::I8(v) => Ok((*v).to_string().into()),
+      Literal::I16(v) => Ok((*v).to_string().into()),
+      Literal::I32(v) => Ok((*v).to_string().into()),
+      Literal::I64(v) => Ok((*v).to_string().into()),
+      Literal::F32(v) => Ok((*v).to_string().into()),
+      Literal::F64(v) => Ok((*v).to_string().into()),
+      Literal::String(v) => Ok(v.clone().into()),
+      Literal::Opt(opt) =>
+        Ok(Literal::Opt(
+          opt.as_ref()
+            .map(|l| l.as_string().map(Box::new))
+            .transpose()?
+        )),
+      _ => Err(format!("Datatype {:?} can't be cast to String!", &self))
+    }
+  }
+  
 }
+
 
 /// Parse a literal!
 fn parse_literal<'a, E>(input: &'a str) -> IResult<&'a str, Literal, E>

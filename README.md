@@ -35,7 +35,7 @@ TODO list
 * [X] Add column index and column name:  `$i`, `${name}`
 * [X] Add binary relational operators: `<`, '<=', `>`, `>=`, `=`, `==`, `!=`, `<>`, `EQ`, `NE`, `LT`, `LE`, `GE`, `GE`, `EQ`, `NE` (case insensitive)
 * [X] Add unary relational operators: `IS NULL`, `IS NOT NULL`, `LIKE` (case insensitive)
-* [X] Add logical operators: `&&`, `||`, `AND`, `OR` (case insensitive)
+* [X] Add logical operators: `&&`, `||` (=CONCAT in SQL :o/ ), `AND`, `OR` (case insensitive)
 * [X] Add unary logical operator: `NOT`, `!`
 * [X] Add ternary operator: `condition ? branch true : branch false`
 * [X] Add functions (all case insensitive)
@@ -47,9 +47,51 @@ TODO list
 * [X] Supports kind of compilation for faster evaluation (but not as fast as real compilation)
 * [X] Add String to types conversion: `parseBool`, `parse_bool`, `parseU8/16/32/64`, `parse_u8/16/32/64`, `parseI8/16/32/64`, `parse_i8/16/32/64`, `parseF32`, `parse_f32`, `parseF64`, `parse_f64`
 * [ ] Add format types to String
-* [ ] Add cast operations
+* [X] Add cast operations
 * [ ] Add bitwise operators on integer types
 * [ ] Improve errors! (Make a real error type instead of returning a String)
+* [ ] Uses procedural macros to automatically implement "Row" from a struct and "Table". See [dtolnay proc-macro-workshop](https://github.com/dtolnay/proc-macro-workshop)?
+
+Compatibility with SQL types
+----------------------------
+
+| type | PostgreSQL | Microsoft |
+|------|------------|-----------|
+| bool | boolean | bit |
+| char | char(1) | nchar(1) |
+| u8 | | tinyint | 
+| u16 | | | 
+| u32 | | | 
+| u64 | | | 
+| i8 | | | 
+| i16 | smallint | smallint |  
+| i32 | integer | integer |
+| i64 | bigint | bigint |
+| f32 | real | real |
+| f64 | double precision | double precision |
+| String | char/varchar(n) | nchar/nvarchar(n) |
+| optBol | nullable boolean | nullable  bit |
+| optChar | nullable  char(1) | nullable  nchar(1) |
+| optU8 | | tinyint | 
+| optU16 | | | 
+| optU32 | | | 
+| optU64 | | | 
+| optI8 | | | 
+| optI16 | nullable  smallint | nullable  smallint |  
+| optI32 | nullable  integer | nullable  integer |
+| optI64 | nullable  bigint | nullable  bigint |
+| optF32 | nullable  real | nullable  real |
+| optF64 | nullable  double precision | nullable  double precision |
+| optString | nullable  char/varchar(n) | nullable  nchar/nvarchar(n) |
+| | date | date  |
+| | timestamp | datetimeofset |
+| | decimal(p, s) | decimal(p, s) |
+
+Sources:
+* [This site](http://troels.arvin.dk/db/rdbms/)
+* [PostgreSQL doc](https://www.postgresql.org/docs/12/datatype.html)
+* [sqlservertutorial](https://www.sqlservertutorial.net/sql-server-basics/sql-server-int)
+
 
 Examples
 --------

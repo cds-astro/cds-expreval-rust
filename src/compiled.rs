@@ -12,9 +12,10 @@ use crate::logical_op::{UnaryLogicalOperator, LogicalOperator};
 use crate::relational_op::{RelationalOperator, UnaryRelationalOperator};
 use super::arithmetic_op::{ArithmeticOperator, UnaryArithmeticOperator, Pow};
 use std::str::FromStr;
+use crate::cast::Cast;
 
 /*
-We could try to use this see if we spare time!!
+We could try to use this see if we spare time (actually not calling a function when constant)!!
 enum ConstOrFn<C, T>
   where 
     C: Row {
@@ -51,6 +52,41 @@ pub enum Node<C: Row> {
   OptF32(Box<dyn Fn(&C) -> Option<f32>>),
   OptF64(Box<dyn Fn(&C) -> Option<f64>>),
   OptString(Box<dyn Fn(&C) -> Option<String>>),
+}
+
+macro_rules! cast_fn {
+  ($fname:ident, $t:ty, $p:path, $op:path, $sel:ident) => {
+    fn $fname($sel) -> Result<Node<C>, String> {
+      let dt = $sel.get_type();
+      match $sel {
+        Node::Bool(f) => Ok($p(Box::new(move |row| f(row) as u8 as $t))),
+        Node::Char(f) => Ok($p(Box::new(move |row| f(row) as u32 as $t))),
+        Node::U8(f) => Ok($p(Box::new(move |row| f(row) as $t))),
+        Node::U16(f) => Ok($p(Box::new(move |row| f(row) as $t))),
+        Node::U32(f) => Ok($p(Box::new(move |row| f(row) as $t))),
+        Node::U64(f) => Ok($p(Box::new(move |row| f(row) as $t))),
+        Node::I8(f) => Ok($p(Box::new(move |row| f(row) as $t))),
+        Node::I16(f) => Ok($p(Box::new(move |row| f(row) as $t))),
+        Node::I32(f) => Ok($p(Box::new(move |row| f(row) as $t))),
+        Node::I64(f) => Ok($p(Box::new(move |row| f(row) as $t))),
+        Node::F32(f) => Ok($p(Box::new(move |row| f(row) as $t))),
+        Node::F64(f) => Ok($p(Box::new(move |row| f(row) as $t))),
+        Node::OptBool(f) => Ok($op(Box::new(move |row| f(row).map(|r| r as u8 as $t)))),
+        Node::OptChar(f) => Ok($op(Box::new(move |row| f(row).map(|r| r as u32 as $t)))),
+        Node::OptU8(f) => Ok($op(Box::new(move |row| f(row).map(|r| r as $t)))),
+        Node::OptU16(f) => Ok($op(Box::new(move |row| f(row).map(|r| r as $t)))),
+        Node::OptU32(f) => Ok($op(Box::new(move |row| f(row).map(|r| r as $t)))),
+        Node::OptU64(f) => Ok($op(Box::new(move |row| f(row).map(|r| r as $t)))),
+        Node::OptI8(f) => Ok($op(Box::new(move |row| f(row).map(|r| r as $t)))),
+        Node::OptI16(f) => Ok($op(Box::new(move |row| f(row).map(|r| r as $t)))),
+        Node::OptI32(f) => Ok($op(Box::new(move |row| f(row).map(|r| r as $t)))),
+        Node::OptI64(f) => Ok($op(Box::new(move |row| f(row).map(|r| r as $t)))),
+        Node::OptF32(f) => Ok($op(Box::new(move |row| f(row).map(|r| r as $t)))),
+        Node::OptF64(f) => Ok($op(Box::new(move |row| f(row).map(|r| r as $t)))),
+        _ => Err(format!("Datatype {:?} can't be cast to {}!", dt, std::any::type_name::<$t>()))
+      }
+    }
+  };
 }
 
 impl<C: 'static + Row> Node<C> {
@@ -288,6 +324,86 @@ impl<C: 'static + Row> Node<C> {
       Node::OptU16(f) => Ok(Node::OptU16(f)),
       _ => Err(String::from("Unable to transform Node into Node of u16"))
     }
+  }
+
+  fn cast_as_bool(self) -> Result<Node<C>, String> {
+    let dt = self.get_type();
+    match self {
+      Node::Bool(f) => Ok(Node::Bool(Box::new(move |row| f(row)))),
+      Node::Char(f) => Ok(Node::Bool(Box::new(move |row| f(row)!= 'F'))),
+      Node::U8(f) => Ok(Node::Bool(Box::new(move |row| f(row) != 0))),
+      Node::U16(f) => Ok(Node::Bool(Box::new(move |row| f(row) != 0))),
+      Node::U32(f) => Ok(Node::Bool(Box::new(move |row| f(row) != 0))),
+      Node::U64(f) => Ok(Node::Bool(Box::new(move |row| f(row) != 0))),
+      Node::I8(f) => Ok(Node::Bool(Box::new(move |row| f(row) != 0))),
+      Node::I16(f) => Ok(Node::Bool(Box::new(move |row| f(row) != 0))),
+      Node::I32(f) => Ok(Node::Bool(Box::new(move |row| f(row) != 0))),
+      Node::I64(f) => Ok(Node::Bool(Box::new(move |row| f(row) != 0))),
+      Node::OptBool(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r)))),
+      Node::OptChar(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r != 'F')))),
+      Node::OptU8(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r != 0)))),
+      Node::OptU16(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r != 0)))),
+      Node::OptU32(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r != 0)))),
+      Node::OptU64(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r != 0)))),
+      Node::OptI8(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r != 0)))),
+      Node::OptI16(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r != 0)))),
+      Node::OptI32(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r != 0)))),
+      Node::OptI64(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r != 0)))),
+      _ => Err(format!("Datatype {:?} can't be cast to {}!", dt, std::any::type_name::<bool>()))
+    }
+  }
+  fn cast_as_char(self) -> Result<Node<C>, String> {
+    let dt = self.get_type();
+    match self {
+      Node::Bool(f) => Ok(Node::Char(Box::new(move |row| if f(row) { 'T'} else { 'F' }))),
+      Node::Char(f) => Ok(Node::Char(Box::new(move |row| f(row)))),
+      Node::U8(f) => Ok(Node::Char(Box::new(move |row| f(row) as char))),
+      Node::OptBool(f) => Ok(Node::OptChar(Box::new(move |row| f(row).map(|r| if r { 'T'} else { 'F' })))),
+      Node::OptChar(f) => Ok(Node::OptChar(Box::new(move |row| f(row).map(|r| r)))),
+      Node::OptU8(f) => Ok(Node::OptChar(Box::new(move |row| f(row).map(|r| r as char)))),
+      _ => Err(format!("Datatype {:?} can't be cast to {}!", dt, std::any::type_name::<u8>()))
+    }
+  }
+  cast_fn!(cast_as_u8, u8, Node::U8, Node::OptU8, self);
+  cast_fn!(cast_as_u16, u16, Node::U16, Node::OptU16, self);
+  cast_fn!(cast_as_u32, u32, Node::U32, Node::OptU32, self);
+  cast_fn!(cast_as_u64, u64, Node::U64, Node::OptU64, self);
+  cast_fn!(cast_as_i8, i8, Node::I8, Node::OptI8, self);
+  cast_fn!(cast_as_i16, i16, Node::I16, Node::OptI16, self);
+  cast_fn!(cast_as_i32, i32, Node::I32, Node::OptI32, self);
+  cast_fn!(cast_as_i64, i64, Node::I64, Node::OptI64, self);
+  cast_fn!(cast_as_f32, f32, Node::F32, Node::OptF32, self);
+  cast_fn!(cast_as_f64, f64, Node::F64, Node::OptF64, self);
+  fn cast_as_string(self) -> Result<Node<C>, String> {
+    Ok(match self {
+      Node::EOFA => unreachable!(),
+      Node::Bool(f) => Node::String(Box::new(move |row| f(row).to_string())),
+      Node::Char(f) => Node::String(Box::new(move |row| f(row).to_string())),
+      Node::U8(f) => Node::String(Box::new(move |row| f(row).to_string())),
+      Node::U16(f) => Node::String(Box::new(move |row| f(row).to_string())),
+      Node::U32(f) => Node::String(Box::new(move |row| f(row).to_string())),
+      Node::U64(f) => Node::String(Box::new(move |row| f(row).to_string())),
+      Node::I8(f) => Node::String(Box::new(move |row| f(row).to_string())),
+      Node::I16(f) => Node::String(Box::new(move |row| f(row).to_string())),
+      Node::I32(f) => Node::String(Box::new(move |row| f(row).to_string())),
+      Node::I64(f) => Node::String(Box::new(move |row| f(row).to_string())),
+      Node::F32(f) => Node::String(Box::new(move |row| f(row).to_string())),
+      Node::F64(f) => Node::String(Box::new(move |row| f(row).to_string())),
+      Node::String(f) => Node::String(Box::new(f)),
+      Node::OptBool(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
+      Node::OptChar(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
+      Node::OptU8(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
+      Node::OptU16(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
+      Node::OptU32(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
+      Node::OptU64(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
+      Node::OptI8(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
+      Node::OptI16(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
+      Node::OptI32(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
+      Node::OptI64(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
+      Node::OptF32(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
+      Node::OptF64(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
+      Node::OptString(f) => Node::OptString(f),
+    })
   }
 }
 
@@ -652,6 +768,9 @@ fn get_boxed_arithm_op_opt_both<C, L, R, LT, RT, T>(left: L, right: R, op: Arith
   }
 }
 
+// CAST
+
+
 // FUNC
 // - univar
 
@@ -846,6 +965,24 @@ fn compile_recur<T: Table>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<
       match token {
         Token::Variable(v) => get_var_node(v, table),
         Token::Literal(v) => get_cst_node::<T>(v),
+        Token::Cast(c) => {
+          let elem = compile_recur(it, table)?;
+          match c {
+            Cast::Bool => elem.cast_as_bool(),
+            Cast::Char => elem.cast_as_char(),
+            Cast::U8 => elem.cast_as_u8(),
+            Cast::U16 => elem.cast_as_u16(),
+            Cast::U32 => elem.cast_as_u32(),
+            Cast::U64 => elem.cast_as_u64(),
+            Cast::I8 => elem.cast_as_i8(),
+            Cast::I16 => elem.cast_as_i16(),
+            Cast::I32 => elem.cast_as_i32(),
+            Cast::I64 => elem.cast_as_i64(),
+            Cast::F32 => elem.cast_as_f32(),
+            Cast::F64 => elem.cast_as_f64(),
+            Cast::String => elem.cast_as_string(),
+          }
+        },
         Token::Function(f) => 
           match f {
             Func::Abs => abs_func(it, table),
