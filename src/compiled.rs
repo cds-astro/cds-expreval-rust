@@ -13,6 +13,7 @@ use crate::relational_op::{RelationalOperator, UnaryRelationalOperator};
 use super::arithmetic_op::{ArithmeticOperator, UnaryArithmeticOperator, Pow};
 use std::str::FromStr;
 use crate::cast::Cast;
+use crate::var_func::VarFunc;
 
 /*
 We could try to use this see if we spare time (actually not calling a function when constant)!!
@@ -25,7 +26,6 @@ enum ConstOrFn<C, T>
 */
 
 pub enum Node<C: Row> {
-  EOFA, //  End Of variadic Function Arguments, used only internally as a temporary Node
   Bool(Box<dyn Fn(&C) -> bool>),
   Char(Box<dyn Fn(&C) -> char>),
   U8(Box<dyn Fn(&C) -> u8>),
@@ -109,17 +109,9 @@ impl<C: 'static + Row> Node<C> {
       _ => false,
     }
   }
-  
-  pub fn is_eovf(&self) -> bool {
-    match self {
-      Node::EOFA => true,
-      _ => false
-    }
-  }
-  
+
   pub fn get_type(&self) -> FieldType {
     match self {
-      Node::EOFA => unreachable!(), // Not supposed to be called
       Node::Bool(_) => FieldType::Bool,
       Node::Char(_) => FieldType::Char,
       Node::U8(_) => FieldType::U8,
@@ -151,7 +143,6 @@ impl<C: 'static + Row> Node<C> {
 
   fn into_opt(self) -> Result<Node<C>, String> {
     match self {
-      Node::EOFA => unreachable!(), // Not supposed to be called
       Node::Bool(f) => Ok(Node::OptBool(Box::new(move |row| Some(f(row))))),
       Node::Char(f) => Ok(Node::OptChar(Box::new(move |row| Some(f(row))))),
       Node::U8(f) => Ok(Node::OptU8(Box::new(move |row| Some(f(row))))),
@@ -376,7 +367,6 @@ impl<C: 'static + Row> Node<C> {
   cast_fn!(cast_as_f64, f64, Node::F64, Node::OptF64, self);
   fn cast_as_string(self) -> Result<Node<C>, String> {
     Ok(match self {
-      Node::EOFA => unreachable!(),
       Node::Bool(f) => Node::String(Box::new(move |row| f(row).to_string())),
       Node::Char(f) => Node::String(Box::new(move |row| f(row).to_string())),
       Node::U8(f) => Node::String(Box::new(move |row| f(row).to_string())),
@@ -1026,30 +1016,61 @@ fn compile_recur<T: Table>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<
             Func::Pow => double_real_arg_func(it, table, |f, s| f.powf(s), |f, s| f.powf(s)),
             Func::Atan2 => double_real_arg_func(it, table, |f, s| f.atan2(s), |f, s| f.atan2(s)),
           },
-        Token::VarFunc(_v) => {
-          let mut v: Vec<Node<T::RowType>> = Default::default();
-          let mut node = compile_recur(it, table)?;
-          while !node.is_eovf() {
+        Token::VarFunc(vf) => {
+          let n = vf.n_args;
+          let mut v: Vec<Node<T::RowType>> = Vec::with_capacity(n as usize);
+          for _ in 0..n {
+            let node = compile_recur(it, table)?;
             v.push(node);
-            node = compile_recur(it, table)?;
           }
           // IGNORE THIS SO FAR, SIMPLER TO ASK USER TO EXPLICITLY CAST
+          // IT IS THE RESPONSIBILITY OF EACH VAR_FUNC TO HANDLE ITS OWN ARGUMENTS
+          // (CAN BE A MIX OF TYPES, INLUDING OR NOT OPT, ...)
           // Check for Option? (if one option, all options)
           // let contains_opt = v.iter().fold(false,|b, n| b || n.is_opt());
           // Check for Stronger type
           // Set everyone to the same type
-          
           // Chek types
-          let arg_type = v.first().unwrap().get_type();
+          /*let arg_type = v.first().unwrap().get_type();
           for n in v.iter().skip(1) {
             if !n.get_type().eq(&arg_type) {
               return Err(String::from("Different argument types in same variadic function. Add explicit casts."));
             }
+          }*/
+          match vf.vfunc {
+            VarFunc::CMin => {
+              // look at common type
+              todo!()
+            },
+            VarFunc::CMax => {
+              // look at common type
+              todo!()
+            },
+            VarFunc::CAvg => {
+              // look at common type
+              todo!()
+            },
+            VarFunc::Concat => {
+              v = v.drain(..)
+                .map(|n| n.cast_as_string())
+                .collect::<Result<Vec<Node<T::RowType>>, String>>()?;
+              Ok(
+                Node::String(Box::new(
+                  move |row| v.iter().fold(
+                    String::new(), 
+                    |mut acc, n| { //  Node::String ...
+                      match n {
+                        Node::String(sf) => acc.push_str(&sf(row)),
+                        Node::OptString(opt_sf) => acc.push_str(&opt_sf(row).unwrap_or_else(|| String::from("NULL"))),
+                        _ => unreachable!(), // because of the 'cast_as_string'
+                      };
+                      acc
+                    })
+                ))
+              )
+            },
           }
-          
-          todo!()
         },
-        Token::EOFA => Ok(Node::EOFA), // End Of variadic Function Args
         Token::UnaryLogicalOperator(op) => {
           let elem = compile_recur(it, table)?;
           match elem {

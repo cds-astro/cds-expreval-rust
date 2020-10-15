@@ -44,7 +44,7 @@ mod relational_op;
 mod arithmetic_op;
 
 use self::literal::Literal;
-use self::var::Variable;
+use self::var::{Variable, parse_sql_colname};
 use self::func::Func;
 use self::cast::Cast;
 use self::var_func::{VarFunc, VarFuncImpl};
@@ -60,6 +60,12 @@ use nom::bytes::complete::tag_no_case;
 pub fn parse_bool_exp(expr: &str, schema: &TupleSchema) -> Result<ParsedBooleanExpr, Error> {
   Ok(ParsedBooleanExpr { })
 }*/
+
+// Ideas for format
+// - format(String, arg)
+// - format_int(zpad, sign, width) ?
+// - format_sci(sign?, width?, prec?)
+// - format_dec(zpad?, sign?, width?, prec?)
 
 // https://github.com/bytecodealliance/wasmtime/blob/master/cranelift/docs/ir.md
 // * https://github.com/bytecodealliance/simplejit-demo
@@ -153,6 +159,7 @@ impl<'a> Token<'a> {
     let uref9 = unary.clone();
     let uref10 = unary.clone();
     let uref11 = unary.clone();
+    let uref12 = unary.clone();
     many1(
       delimited(
           space0,
@@ -216,7 +223,13 @@ impl<'a> Token<'a> {
           map(Literal::parse, move |l| {
             unary.set(false);
             Token::Literal(l)
-          }), // look for simple expr to be able to parse a+b (+b must not be detected as a litteral)
+          }),
+          // Try simple column name (without ${}, but more simple than in SQL)  
+          map(parse_sql_colname, move |v| {
+              uref12.set(false);
+              Token::Variable(v)
+          }),
+          // look for simple expr to be able to parse a+b (+b must not be detected as a litteral)
         )),
           space0,
       )

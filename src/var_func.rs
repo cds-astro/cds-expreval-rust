@@ -16,7 +16,7 @@ pub enum VarFunc {
   CMin, // Min of columns (min in SQL is reserved for aggregation=
   CMax, // Max of columns (max in SQL is reserved for aggregation=
   CAvg, // Avg of columns (avg in SQL is reserved for aggregation=
-  // Concat, // String concatenation
+  Concat, // String concatenation
 }
 
 impl VarFunc {
@@ -31,7 +31,6 @@ impl VarFunc {
       n_args
     }
   }
-
 }
 
 fn parse_fn<'a, E>(input: &'a str) -> IResult<&'a str, VarFunc, E>
@@ -42,6 +41,7 @@ fn parse_fn<'a, E>(input: &'a str) -> IResult<&'a str, VarFunc, E>
       value(VarFunc::CMin, tag_no_case("cmin")),
       value(VarFunc::CMax, tag_no_case("cmax")),
       value(VarFunc::CAvg, tag_no_case("cavg")),
+      value(VarFunc::CAvg, tag_no_case("concat")),
       // value(Func::Exp, tag_no_case("concat")),
     )),
     pair(space0, peek(char('('))) // do not consume the '('
@@ -50,8 +50,8 @@ fn parse_fn<'a, E>(input: &'a str) -> IResult<&'a str, VarFunc, E>
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct VarFuncImpl {
-  vfunc: VarFunc,
-  n_args: u16,
+  pub vfunc: VarFunc,
+  pub n_args: u16,
 }
 
 impl<'a> Operator<'a> for VarFuncImpl {
@@ -82,6 +82,14 @@ impl<'a> Operator<'a> for VarFuncImpl {
         });
         Ok(acc.div(&Literal::U16(n)).unwrap())
       },
+      VarFunc::Concat => Ok(
+        Literal::String((0..self.n_args)
+          .map(|_| stack.pop().unwrap())
+          .fold(String::new(), |mut acc, l| { 
+            acc.push_str(&l.to_string()); acc }
+          )
+        )
+      ),
     }.map(|res| stack.push(res))
   }
 

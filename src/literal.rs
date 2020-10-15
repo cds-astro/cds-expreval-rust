@@ -380,7 +380,55 @@ impl Literal {
       _ => Err(format!("Datatype {:?} can't be cast to String!", &self))
     }
   }
-  
+
+  /*pub fn to_string(&self) -> String {
+    match self {
+      Literal::Null => String::from("NULL"),
+      Literal::Bool(v) => (*v).to_string(),
+      Literal::Char(v) => (*v).to_string(),
+      Literal::U8(v) => (*v).to_string(),
+      Literal::U16(v) => (*v).to_string(),
+      Literal::U32(v) => (*v).to_string(),
+      Literal::U64(v) => (*v).to_string(),
+      Literal::I8(v) => (*v).to_string(),
+      Literal::I16(v) => (*v).to_string(),
+      Literal::I32(v) => (*v).to_string(),
+      Literal::I64(v) => (*v).to_string(),
+      Literal::F32(v) => (*v).to_string(),
+      Literal::F64(v) => (*v).to_string(),
+      Literal::String(v) => (*v).to_string(),
+      Literal::Opt(opt) => opt.as_ref()
+        .map(|l| l.to_string())
+        .unwrap_or_else(|| String::from("NULL")),
+    }
+  }*/
+
+}
+
+impl std::fmt::Display for Literal {
+  fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+    write!(f, "{}",
+      match self {
+        Literal::Null => String::from("NULL"),
+        Literal::Bool(v) => (*v).to_string(),
+        Literal::Char(v) => (*v).to_string(),
+        Literal::U8(v) => (*v).to_string(),
+        Literal::U16(v) => (*v).to_string(),
+        Literal::U32(v) => (*v).to_string(),
+        Literal::U64(v) => (*v).to_string(),
+        Literal::I8(v) => (*v).to_string(),
+        Literal::I16(v) => (*v).to_string(),
+        Literal::I32(v) => (*v).to_string(),
+        Literal::I64(v) => (*v).to_string(),
+        Literal::F32(v) => (*v).to_string(),
+        Literal::F64(v) => (*v).to_string(),
+        Literal::String(v) => (*v).to_string(),
+        Literal::Opt(opt) => opt.as_ref()
+          .map(|l| l.to_string())
+          .unwrap_or_else(|| String::from("NULL")),
+      }
+    )
+  }
 }
 
 

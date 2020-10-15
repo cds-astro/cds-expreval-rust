@@ -32,25 +32,38 @@ obtaining in output a (boxed) closure taking a row in input
 TODO list
 ---------
 
-* [X] Add column index and column name:  `$i`, `${name}`
+* [X] Add column index and column name:  `$i`, `${name}`, simple column name matching `[_a-zA-Z0-9]+` (but not matching a number)
 * [X] Add binary relational operators: `<`, '<=', `>`, `>=`, `=`, `==`, `!=`, `<>`, `EQ`, `NE`, `LT`, `LE`, `GE`, `GE`, `EQ`, `NE` (case insensitive)
 * [X] Add unary relational operators: `IS NULL`, `IS NOT NULL`, `LIKE` (case insensitive)
 * [X] Add logical operators: `&&`, `||` (=CONCAT in SQL :o/ ), `AND`, `OR` (case insensitive)
 * [X] Add unary logical operator: `NOT`, `!`
 * [X] Add ternary operator: `condition ? branch true : branch false`
 * [X] Add functions (all case insensitive)
-    + `abs`, `ln`, `log`, `log10`, `pow`, `exp`, `sqrt`
-    + trigo: `cos`, `sin`, `tan`, `acos`, `asin`, `atan`, `atan2`
-    + conversion: `to_degrees`, `to_radians`, `to_deg`, `to_rad`, `toDegrees`, `toRadians`, `toDeg`, `toRad`
-* [X] Add variadic functions: `cmin`, `cmax`, `cavg`
+    + [X] `abs`, `ln`, `log`, `log10`, `pow`, `exp`, `sqrt`
+    + [X] trigo: `cos`, `sin`, `tan`, `acos`, `asin`, `atan`, `atan2`
+    + [X] conversion: `to_degrees`, `to_radians`, `to_deg`, `to_rad`, `toDegrees`, `toRadians`, `toDeg`, `toRad`
+    + [] String operations: `substr`, `to_lower`, `to_higher`, ... ?
+* [X] Add variadic functions
+    + [X] add string concatenation (`str1 || str2` in SQL, here use `concat(str1, str2,)`)
+    + [ ] implement `cmin`, `cmax`, `cavg` in `compiled`
 * [X] Support pre-computation of constant terms: e.g. `sin(to_radians(45))` is transformed in `0.70710678118654752`
 * [X] Supports kind of compilation for faster evaluation (but not as fast as real compilation)
-* [X] Add String to types conversion: `parseBool`, `parse_bool`, `parseU8/16/32/64`, `parse_u8/16/32/64`, `parseI8/16/32/64`, `parse_i8/16/32/64`, `parseF32`, `parse_f32`, `parseF64`, `parse_f64`
-* [ ] Add format types to String
+* [X] Add String to types conversion: 
+    + regular types: `parseBool`, `parse_bool`, `parseU8/16/32/64`, `parse_u8/16/32/64`, `parseI8/16/32/64`, `parse_i8/16/32/64`, `parseF32`, `parse_f32`, `parseF64`, `parse_f64`
+    + nullable types: `parseOptBool`, `parse_opt_bool`, `parseOptU8/16/32/64`, `parse_opt_u8/16/32/64`, `parseOptI8/16/32/64`, `parse_opt_i8/16/32/64`, `parseOptF32`, `parse_opt_f32`, `parseOptF64`, `parse_opt_f64`
+* [ ] Add format to transform numerical types into String (cast works, but the purpose is e.g. to allow for fixed precision in floats, ...)
+    + `fmt_b("%true/false", qty)` for `bool`, returns either a `String` or an `Option<String>`: for regular `true` or `false` output, you can simply cast as String 
+    + `fmt_i("%+0width", qty)` for `i8`, `i16`, `i32`, returns either a `String` or an `Option<String>`
+    + `fmt_f("%+0width.prec", qty)` for `f32` or `f64`, returns either a `String` or an `Option<String>`
+    + `fmt_e("%+width.prec", qty)` for `f32` or `f64`, returns either a `String` or an `Option<String>`
+    + `fmt_g("%+width.prec", qty)` for `f32` or `f64`, returns either a `String` or an `Option<String>`
+    + `fmt_opt_s("null", qty)` for `Option<String>`, returns either a `String` or an `Option<String>`
 * [X] Add cast operations
 * [ ] Add bitwise operators on integer types
 * [ ] Improve errors! (Make a real error type instead of returning a String)
-* [ ] Uses procedural macros to automatically implement "Row" from a struct and "Table". See [dtolnay proc-macro-workshop](https://github.com/dtolnay/proc-macro-workshop)?
+* [ ] Uses procedural macros to automatically implement "Row" from a struct and "Table". 
+    + See [dtolnay proc-macro-workshop](https://github.com/dtolnay/proc-macro-workshop)?
+
 
 Compatibility with SQL types
 ----------------------------

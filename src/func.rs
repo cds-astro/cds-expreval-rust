@@ -66,7 +66,7 @@ pub enum Func {
   // - vincency
   // - pm_propagate
 
-  // ToString / format (on by type?)
+  // ToString / format (on by type?)wasm-pa
 }
 
 impl Func {

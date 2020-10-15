@@ -199,7 +199,6 @@ fn example(args: Args) -> Result<(), Box<dyn Error>> {
 
 fn new_col(node: &Node<DummyRow>, row: &DummyRow) -> String {
   match node {
-    Node::EOFA => unreachable!(),
     Node::Bool(f) => format!("{}", f(row)),
     Node::Char(f) => format!("{}", f(row)),
     Node::U8(f) => format!("{}", f(row)),

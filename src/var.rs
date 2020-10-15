@@ -1,5 +1,5 @@
 use nom::error::{ParseError, context, ErrorKind};
-use nom::IResult;
+use nom::{IResult, InputTakeAtPosition, AsChar};
 use nom::branch::alt;
 use nom::combinator::{map, map_res, cut};
 use nom::character::complete::digit1;
@@ -44,6 +44,46 @@ fn parse_variable<'a, E>(input: &'a str) -> IResult<&'a str, Variable<'a>, E>
     map(parse_column_name, Variable::ColName),
     map(parse_column_index, Variable::ColIndex),
   ))(input)
+}
+
+
+fn is_word(chr: char) -> bool {
+  chr.is_ascii_alphanumeric() || chr == '_'
+}
+
+#[allow(dead_code)]
+fn word0<T, E: ParseError<T>>(input: T) -> IResult<T, T, E>
+  where
+    T: InputTakeAtPosition,
+    <T as InputTakeAtPosition>::Item: AsChar,
+{
+  input.split_at_position_complete(|item| !is_word(item.as_char()))
+}
+
+// Inspired from: https://docs.rs/nom/6.0.0-alpha1/src/nom/character/complete.rs.html#639-651
+fn word1<T, E: ParseError<T>>(input: T) -> IResult<T, T, E>
+  where
+    T: InputTakeAtPosition,
+    <T as InputTakeAtPosition>::Item: AsChar,
+{
+  input.split_at_position1_complete(
+    |item| {
+      !is_word(item.as_char())
+    },
+    ErrorKind::Space,
+  )
+}
+
+/// Parse a SQL colname identifer. Simple form:
+/// - no double quotes
+/// - no special characters ('@', '#', '$', but accepts '_')
+/// - no table name in the prefix: `table.colname`
+/// - no `as` alias: `colname as toto`
+/// - accepts `[_a-zA-Z0-9]+`
+pub fn parse_sql_colname<'a, E>(input: &'a str) -> IResult<&'a str, Variable<'a>, E>
+  where E: ParseError<&'a str>,
+{
+  map(word1, |s| Variable::ColName(Cow::from(s)))(input)
 }
 
 /// Parse a base 10 unsigned integer (can starts with 0).
