@@ -34,7 +34,7 @@ pub mod fieldtype;
 pub mod literal;
 pub mod table;
 pub mod compiled;
-mod var;
+pub mod var;
 mod func;
 mod cast;
 mod var_func;
@@ -110,7 +110,7 @@ pub enum Token<'a> {
   // - result after computing the number of arguments
   VarFunc(VarFuncImpl),
   // Expression
-//   Operator(Operator),
+  // Operator(Operator),
   Cast(Cast),
   UnaryLogicalOperator(UnaryLogicalOperator),
   LogicalOperator(LogicalOperator),
@@ -119,21 +119,16 @@ pub enum Token<'a> {
   UnaryArithmeticOperator(UnaryArithmeticOperator),
   ArithmeticOperator(ArithmeticOperator),
   // Delimiteurs
-  Coma,
-  // ',' only used in mutli-valued function
-  LeftParen,
-  // '('
-  RightParen,
-  // ')'
+  Coma,         // ',' only used in mutli-valued function
+  LeftParen,    // '('
+  RightParen,   // ')'
   // Ternary operator elements
-  QuestionMark,
-  // '?'
-  Colon,
-  // :
+  QuestionMark, // '?'
+  Colon,        // ':'
   EOFA,
   // End Of (Variadic) Function Arguments, not used by the lexer
   Branch(Branch<'a>),
-    // LeftBracket,  // '[' used in arrays
+  // LeftBracket,  // '[' used in arrays
   // RightBracket, // ']' used in arrays
   // LeftBrace,    // '{' used in column name
   // RightBrace,   // '}' used in columns name
@@ -197,8 +192,10 @@ impl<'a> Token<'a> {
             uref6.set(false);
             Token::Variable(v)
           }),
-          // Either 2 consecutive literal => addition OR place this after arithm_op but => no way to detect negative values...
-          // map(Literal::parse, move |l| { uref5.set(false); Token::Literal(l) } ), // look for simple expr to be able to parse a+b (+b must not be detected as a litteral)
+          // Either 2 consecutive literal => addition OR place this after arithm_op but
+          // => no way to detect negative values...
+          // map(Literal::parse, move |l| { uref5.set(false); Token::Literal(l) } ),
+          // look for simple expr to be able to parse a+b (+b must not be detected as a litteral)
           map(Cast::parse, Token::Cast),
           map(Func::parse, Token::Function), // function name only
           map(VarFunc::parse, Token::VarFuncName), // variadic function name only
@@ -231,7 +228,7 @@ impl<'a> Token<'a> {
           }),
           // look for simple expr to be able to parse a+b (+b must not be detected as a litteral)
         )),
-          space0,
+        space0,
       )
     )(input)
   }
@@ -580,7 +577,7 @@ fn in_shunting_yard_op<'a, O, P>(operator: &O, top_op: P, sy: &mut ShuntingYard<
 }
 
 
-// Should make thing method infaible (i.e. does not returns a Result, but a literal)
+// Should make these method infallible (i.e. does not returns a Result, but a literal)
 pub fn eval(postfix_tokens: &[Token]) -> Result<literal::Literal, String> {
   let mut stack = Vec::with_capacity(postfix_tokens.len());
 
@@ -617,6 +614,26 @@ pub fn eval(postfix_tokens: &[Token]) -> Result<literal::Literal, String> {
 
   assert!(stack.len() == 1, "stack.len(). Expected: 1. Actual: {}", stack.len());
   Ok(stack.pop().unwrap())
+}
+
+
+
+/// Compile the given according to the given table information.
+/// Remark: This method is the one to be called to evaluate the expression for several table columns.
+/// For a single evaluation, see `eval_expression`.
+pub fn parse_expression(expression: &str) -> Result<Vec<Token<'_>>, String> {
+  match Token::lex_parse::<VerboseError<_>>(expression) {
+    Err(nom::Err::Error(e))
+    | Err(nom::Err::Failure(e)) => Err(convert_error(expression, e)),
+    Err(nom::Err::Incomplete(e)) => Err(format!("Missing data to be parsed: {:?}", e)),
+    Ok((remaining, tokens)) => {
+      if remaining.is_empty() {
+        Ok(tokens)
+      } else {
+        Err(format!("Expression: {}. Unparsed part: {}", expression, remaining))
+      }
+    },
+  }
 }
 
 /// Eval an expression containing only constant terms.

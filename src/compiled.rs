@@ -26,32 +26,32 @@ enum ConstOrFn<C, T>
 */
 
 pub enum Node<C: Row> {
-  Bool(Box<dyn Fn(&C) -> bool>),
-  Char(Box<dyn Fn(&C) -> char>),
-  U8(Box<dyn Fn(&C) -> u8>),
-  U16(Box<dyn Fn(&C) -> u16>),
-  U32(Box<dyn Fn(&C) -> u32>),
-  U64(Box<dyn Fn(&C) -> u64>),
-  I8(Box<dyn Fn(&C) -> i8>),
-  I16(Box<dyn Fn(&C) -> i16>),
-  I32(Box<dyn Fn(&C) -> i32>),
-  I64(Box<dyn Fn(&C) -> i64>),
-  F32(Box<dyn Fn(&C) -> f32>),
-  F64(Box<dyn Fn(&C) -> f64>),
-  String(Box<dyn Fn(&C) -> String>),
-  OptBool(Box<dyn Fn(&C) -> Option<bool>>),
-  OptChar(Box<dyn Fn(&C) -> Option<char>>),
-  OptU8(Box<dyn Fn(&C) -> Option<u8>>),
-  OptU16(Box<dyn Fn(&C) -> Option<u16>>),
-  OptU32(Box<dyn Fn(&C) -> Option<u32>>),
-  OptU64(Box<dyn Fn(&C) -> Option<u64>>),
-  OptI8(Box<dyn Fn(&C) -> Option<i8>>),
-  OptI16(Box<dyn Fn(&C) -> Option<i16>>),
-  OptI32(Box<dyn Fn(&C) -> Option<i32>>),
-  OptI64(Box<dyn Fn(&C) -> Option<i64>>),
-  OptF32(Box<dyn Fn(&C) -> Option<f32>>),
-  OptF64(Box<dyn Fn(&C) -> Option<f64>>),
-  OptString(Box<dyn Fn(&C) -> Option<String>>),
+  Bool(Box<dyn Fn(&C) -> bool + Sync + Send>),
+  Char(Box<dyn Fn(&C) -> char + Sync + Send>),
+  U8(Box<dyn Fn(&C) -> u8 + Sync + Send>),
+  U16(Box<dyn Fn(&C) -> u16 + Sync + Send>),
+  U32(Box<dyn Fn(&C) -> u32 + Sync + Send>),
+  U64(Box<dyn Fn(&C) -> u64 + Sync + Send>),
+  I8(Box<dyn Fn(&C) -> i8 + Sync + Send>),
+  I16(Box<dyn Fn(&C) -> i16 + Sync + Send>),
+  I32(Box<dyn Fn(&C) -> i32 + Sync + Send>),
+  I64(Box<dyn Fn(&C) -> i64 + Sync + Send>),
+  F32(Box<dyn Fn(&C) -> f32 + Sync + Send>),
+  F64(Box<dyn Fn(&C) -> f64 + Sync + Send>),
+  String(Box<dyn Fn(&C) -> String + Sync + Send>),
+  OptBool(Box<dyn Fn(&C) -> Option<bool> + Sync + Send>),
+  OptChar(Box<dyn Fn(&C) -> Option<char> + Sync + Send>),
+  OptU8(Box<dyn Fn(&C) -> Option<u8> + Sync + Send>),
+  OptU16(Box<dyn Fn(&C) -> Option<u16> + Sync + Send>),
+  OptU32(Box<dyn Fn(&C) -> Option<u32> + Sync + Send>),
+  OptU64(Box<dyn Fn(&C) -> Option<u64> + Sync + Send>),
+  OptI8(Box<dyn Fn(&C) -> Option<i8> + Sync + Send>),
+  OptI16(Box<dyn Fn(&C) -> Option<i16> + Sync + Send>),
+  OptI32(Box<dyn Fn(&C) -> Option<i32> + Sync + Send>),
+  OptI64(Box<dyn Fn(&C) -> Option<i64> + Sync + Send>),
+  OptF32(Box<dyn Fn(&C) -> Option<f32> + Sync + Send>),
+  OptF64(Box<dyn Fn(&C) -> Option<f64> + Sync + Send>),
+  OptString(Box<dyn Fn(&C) -> Option<String> + Sync + Send>),
 }
 
 macro_rules! cast_fn {
@@ -398,17 +398,17 @@ impl<C: 'static + Row> Node<C> {
 }
 
 pub trait NodeFrom: Sized {
-  fn node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Self>) -> Node<C>;
-  fn opt_node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Option<Self>>) -> Node<C>;
+  fn node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Self + Sync + Send>) -> Node<C> ;
+  fn opt_node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Option<Self> + Sync + Send>) -> Node<C>;
 }
 
 macro_rules! impl_node_from {
   ($value:path, $ovalue:path, $t:ty) => {
     impl NodeFrom for $t {
-      fn node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Self>) -> Node<C> {
+      fn node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Self + Sync + Send>) -> Node<C> {
         $value(boxed_closure)
       }
-      fn opt_node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Option<Self>>) -> Node<C> {
+      fn opt_node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Option<Self> + Sync + Send >) -> Node<C> {
         $ovalue(boxed_closure)
       }
     }
@@ -502,20 +502,22 @@ fn get_var_node<T: Table>(var: &Variable, table: &T) -> Result<Node<T::RowType>,
 // LOGICAL OP
 // - Unary
 
-fn get_boxed_unary_logical_op<C, F>(arg: F, op: UnaryLogicalOperator) -> Box<dyn Fn(&C) -> bool>
+fn get_boxed_unary_logical_op<C, F>(arg: F, op: UnaryLogicalOperator)
+  -> Box<dyn Fn(&C) -> bool + Sync + Send>
   where
     C: 'static + Row,
-    F: 'static + Fn(&C) -> bool,
+    F: 'static + Fn(&C) -> bool + Sync + Send,
 {
   match op {
     UnaryLogicalOperator::Not => Box::new(move |row| !arg(row)),
   }
 }
 
-fn get_boxed_unary_logical_op_opt<C, F>(arg: F, op: UnaryLogicalOperator) -> Box<dyn Fn(&C) -> Option<bool>>
+fn get_boxed_unary_logical_op_opt<C, F>(arg: F, op: UnaryLogicalOperator)
+  -> Box<dyn Fn(&C) -> Option<bool> + Sync + Send>
   where
     C: 'static + Row,
-    F: 'static + Fn(&C) -> Option<bool>,
+    F: 'static + Fn(&C) -> Option<bool> + Sync + Send,
 {
   match op {
     UnaryLogicalOperator::Not => Box::new(move |row| arg(row).map(|r| !r)),
@@ -524,11 +526,12 @@ fn get_boxed_unary_logical_op_opt<C, F>(arg: F, op: UnaryLogicalOperator) -> Box
 
 // - Binary
 
-fn get_boxed_logical_op<C, L, R>(left: L, right: R, op: LogicalOperator) -> Box<dyn Fn(&C) -> bool>
+fn get_boxed_logical_op<C, L, R>(left: L, right: R, op: LogicalOperator)
+  -> Box<dyn Fn(&C) -> bool + Sync + Send>
   where
     C: Row,
-    L: 'static + Fn(&C) -> bool,
-    R: 'static + Fn(&C) -> bool,
+    L: 'static + Fn(&C) -> bool + Sync + Send,
+    R: 'static + Fn(&C) -> bool + Sync + Send,
 {
   match op {
     LogicalOperator::And => Box::new(move |row| left(row) && right(row)),
@@ -536,11 +539,12 @@ fn get_boxed_logical_op<C, L, R>(left: L, right: R, op: LogicalOperator) -> Box<
   }
 }
 
-fn get_boxed_logical_op_opt_left<C, L, R>(left: L, right: R, op: LogicalOperator) -> Box<dyn Fn(&C) -> Option<bool>>
+fn get_boxed_logical_op_opt_left<C, L, R>(left: L, right: R, op: LogicalOperator)
+  -> Box<dyn Fn(&C) -> Option<bool> + Sync + Send>
   where
     C: Row,
-    L: 'static + Fn(&C) -> Option<bool>,
-    R: 'static + Fn(&C) -> bool,
+    L: 'static + Fn(&C) -> Option<bool> + Sync + Send,
+    R: 'static + Fn(&C) -> bool + Sync + Send,
 {
   match op {
     LogicalOperator::And => Box::new(move |row| left(row).map(|l| l && right(row))),
@@ -548,11 +552,12 @@ fn get_boxed_logical_op_opt_left<C, L, R>(left: L, right: R, op: LogicalOperator
   }
 }
 
-fn get_boxed_logical_op_opt_right<C, L, R>(left: L, right: R, op: LogicalOperator) -> Box<dyn Fn(&C) -> Option<bool>>
+fn get_boxed_logical_op_opt_right<C, L, R>(left: L, right: R, op: LogicalOperator)
+  -> Box<dyn Fn(&C) -> Option<bool> + Sync + Send>
   where
     C: Row,
-    L: 'static + Fn(&C) -> bool,
-    R: 'static + Fn(&C) -> Option<bool>,
+    L: 'static + Fn(&C) -> bool + Sync + Send,
+    R: 'static + Fn(&C) -> Option<bool> + Sync + Send,
 {
   match op {
     LogicalOperator::And => Box::new(move |row| right(row).map(|r| left(row) && r)),
@@ -560,11 +565,12 @@ fn get_boxed_logical_op_opt_right<C, L, R>(left: L, right: R, op: LogicalOperato
   }
 }
 
-fn get_boxed_logical_op_opt_both<C, L, R>(left: L, right: R, op: LogicalOperator) -> Box<dyn Fn(&C) -> Option<bool>>
+fn get_boxed_logical_op_opt_both<C, L, R>(left: L, right: R, op: LogicalOperator)
+  -> Box<dyn Fn(&C) -> Option<bool> + Sync + Send>
   where
     C: Row,
-    L: 'static + Fn(&C) -> Option<bool>,
-    R: 'static + Fn(&C) -> Option<bool>,
+    L: 'static + Fn(&C) -> Option<bool> + Sync + Send,
+    R: 'static + Fn(&C) -> Option<bool> + Sync + Send,
 {
   match op {
     LogicalOperator::And => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  && r))),
@@ -577,11 +583,12 @@ fn get_boxed_logical_op_opt_both<C, L, R>(left: L, right: R, op: LogicalOperator
 
 // - binary
 
-fn get_boxed_relational_op<C, L, R, LT, RT>(left: L, right: R, op: RelationalOperator) -> Box<dyn Fn(&C) -> bool>
+fn get_boxed_relational_op<C, L, R, LT, RT>(left: L, right: R, op: RelationalOperator)
+  -> Box<dyn Fn(&C) -> bool + Sync + Send>
   where
     C: Row,
-    L: 'static + Fn(&C) -> LT,
-    R: 'static + Fn(&C) -> RT,
+    L: 'static + Fn(&C) -> LT + Sync + Send,
+    R: 'static + Fn(&C) -> RT + Sync + Send,
     LT: PartialOrd<RT>
 {
   match op {
@@ -594,11 +601,12 @@ fn get_boxed_relational_op<C, L, R, LT, RT>(left: L, right: R, op: RelationalOpe
   }
 }
 
-fn get_boxed_relational_op_opt_left<C, L, R, LT, RT>(left: L, right: R, op: RelationalOperator) -> Box<dyn Fn(&C) -> bool>
+fn get_boxed_relational_op_opt_left<C, L, R, LT, RT>(left: L, right: R, op: RelationalOperator)
+  -> Box<dyn Fn(&C) -> bool + Sync + Send>
   where
     C: Row,
-    L: 'static + Fn(&C) -> Option<LT>,
-    R: 'static + Fn(&C) -> RT,
+    L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
+    R: 'static + Fn(&C) -> RT + Sync + Send,
     LT: PartialOrd<RT>
 {
   match op {
@@ -611,11 +619,12 @@ fn get_boxed_relational_op_opt_left<C, L, R, LT, RT>(left: L, right: R, op: Rela
   }
 }
 
-fn get_boxed_relational_op_opt_right<C, L, R, LT, RT>(left: L, right: R, op: RelationalOperator) -> Box<dyn Fn(&C) -> bool>
+fn get_boxed_relational_op_opt_right<C, L, R, LT, RT>(left: L, right: R, op: RelationalOperator)
+  -> Box<dyn Fn(&C) -> bool + Sync + Send>
   where
     C: Row,
-    L: 'static + Fn(&C) -> LT,
-    R: 'static + Fn(&C) -> Option<RT>,
+    L: 'static + Fn(&C) -> LT + Sync + Send,
+    R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
     LT: PartialOrd<RT>
 {
   match op {
@@ -628,11 +637,12 @@ fn get_boxed_relational_op_opt_right<C, L, R, LT, RT>(left: L, right: R, op: Rel
   }
 }
 
-fn get_boxed_relational_op_opt_both<C, L, R, LT, RT>(left: L, right: R, op: RelationalOperator) -> Box<dyn Fn(&C) -> bool>
+fn get_boxed_relational_op_opt_both<C, L, R, LT, RT>(left: L, right: R, op: RelationalOperator)
+  -> Box<dyn Fn(&C) -> bool + Sync + Send>
   where
     C: Row,
-    L: 'static + Fn(&C) -> Option<LT>,
-    R: 'static + Fn(&C) -> Option<RT>,
+    L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
+    R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
     LT: PartialOrd<RT>
 {
   match op {
@@ -648,10 +658,11 @@ fn get_boxed_relational_op_opt_both<C, L, R, LT, RT>(left: L, right: R, op: Rela
 // ARITHMETIC OP
 // - unary
 
-fn get_boxed_unary_arithm_op<C, F, T>(arg: F, op: UnaryArithmeticOperator) -> Box<dyn Fn(&C) -> T>
+fn get_boxed_unary_arithm_op<C, F, T>(arg: F, op: UnaryArithmeticOperator)
+  -> Box<dyn Fn(&C) -> T + Sync + Send>
   where
     C: 'static + Row,
-    F: 'static + Fn(&C) -> T,
+    F: 'static + Fn(&C) -> T + Sync + Send,
     T: Neg<Output=T>,
 {
   match op {
@@ -660,10 +671,11 @@ fn get_boxed_unary_arithm_op<C, F, T>(arg: F, op: UnaryArithmeticOperator) -> Bo
   }
 }
 
-fn get_boxed_unary_arithm_op_opt<C, F, T>(arg: F, op: UnaryArithmeticOperator) -> Box<dyn Fn(&C) -> Option<T>>
+fn get_boxed_unary_arithm_op_opt<C, F, T>(arg: F, op: UnaryArithmeticOperator)
+  -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
   where
     C: 'static + Row,
-    F: 'static + Fn(&C) -> Option<T>,
+    F: 'static + Fn(&C) -> Option<T> + Sync + Send,
     T: Neg<Output=T>,
 {
   match op {
@@ -674,11 +686,12 @@ fn get_boxed_unary_arithm_op_opt<C, F, T>(arg: F, op: UnaryArithmeticOperator) -
 
 // - binary
 
-fn get_boxed_arithm_op<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOperator) -> Box<dyn Fn(&C) -> T>
+fn get_boxed_arithm_op<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOperator)
+  -> Box<dyn Fn(&C) -> T + Sync + Send>
   where
     C: Row,
-    L: 'static + Fn(&C) -> LT,
-    R: 'static + Fn(&C) -> RT,
+    L: 'static + Fn(&C) -> LT + Sync + Send,
+    R: 'static + Fn(&C) -> RT + Sync + Send,
     LT: Add<RT, Output=T>
     + Sub<RT, Output=T>
     + Mul<RT, Output=T>
@@ -695,11 +708,12 @@ fn get_boxed_arithm_op<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOper
   }
 }
 
-fn get_boxed_arithm_op_opt_left<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOperator) -> Box<dyn Fn(&C) -> Option<T>>
+fn get_boxed_arithm_op_opt_left<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOperator)
+  -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
   where
     C: Row,
-    L: 'static + Fn(&C) -> Option<LT>,
-    R: 'static + Fn(&C) -> RT,
+    L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
+    R: 'static + Fn(&C) -> RT + Sync + Send,
     LT: Add<RT, Output=T>
     + Sub<RT, Output=T>
     + Mul<RT, Output=T>
@@ -716,11 +730,12 @@ fn get_boxed_arithm_op_opt_left<C, L, R, LT, RT, T>(left: L, right: R, op: Arith
   }
 }
 
-fn get_boxed_arithm_op_opt_right<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOperator) -> Box<dyn Fn(&C) -> Option<T>>
+fn get_boxed_arithm_op_opt_right<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOperator)
+  -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
   where
     C: Row,
-    L: 'static + Fn(&C) -> LT,
-    R: 'static + Fn(&C) -> Option<RT>,
+    L: 'static + Fn(&C) -> LT  + Sync + Send,
+    R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
     LT: Add<RT, Output=T>
     + Sub<RT, Output=T>
     + Mul<RT, Output=T>
@@ -737,11 +752,12 @@ fn get_boxed_arithm_op_opt_right<C, L, R, LT, RT, T>(left: L, right: R, op: Arit
   }
 }
 
-fn get_boxed_arithm_op_opt_both<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOperator) -> Box<dyn Fn(&C) -> Option<T>>
+fn get_boxed_arithm_op_opt_both<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOperator)
+  -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
   where
     C: Row,
-    L: 'static + Fn(&C) -> Option<LT>,
-    R: 'static + Fn(&C) -> Option<RT>,
+    L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
+    R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
     LT: Add<RT, Output=T>
     + Sub<RT, Output=T>
     + Mul<RT, Output=T>
@@ -790,8 +806,8 @@ fn single_real_arg_func<T: Table, F, D>(
   funcd: D
 ) -> Result<Node<T::RowType>, String>
   where
-    F: 'static + Fn(f32) -> f32,
-    D: 'static + Fn(f64) -> f64,
+    F: 'static + Fn(f32) -> f32  + Sync + Send,
+    D: 'static + Fn(f64) -> f64  + Sync + Send,
 {
   let elem = compile_recur(it, table)?;
   match elem {
@@ -826,8 +842,8 @@ fn double_real_arg_func<T: Table, F, D>(
   funcd: D
 ) -> Result<Node<T::RowType>, String>
   where
-    F: 'static + Fn(f32, f32) -> f32,
-    D: 'static + Fn(f64, f64) -> f64,
+    F: 'static + Fn(f32, f32) -> f32 + Sync + Send,
+    D: 'static + Fn(f64, f64) -> f64 + Sync + Send,
 {
   let first = compile_recur(it, table)?;
   let second = compile_recur(it, table)?;
