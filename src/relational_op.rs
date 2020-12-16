@@ -7,7 +7,7 @@ use nom::{
 use nom::error::{ParseError, ErrorKind};
 use nom::combinator::{value, map_res};
 use nom::sequence::tuple;
-use nom::character::complete::space1;
+use nom::character::complete::{space0, space1};
 
 use std::borrow::Cow;
 
@@ -70,8 +70,12 @@ impl UnaryRelationalOperator {
   pub fn parse<'a, E>(input: &'a str) -> IResult<&'a str, UnaryRelationalOperator, E>
     where E: ParseError<&'a str> {
     alt((
-      value(UnaryRelationalOperator::IsNull, tag_no_case("IS NULL")),
-      value(UnaryRelationalOperator::IsNotNull, tag_no_case("IS NOT NULL")),
+      // value(UnaryRelationalOperator::IsNull, tag_no_case("IS NULL")),
+      // value(UnaryRelationalOperator::IsNotNull, tag_no_case("IS NOT NULL")),
+      value(UnaryRelationalOperator::IsNull, tuple((tag_no_case("IS"), space1, tag_no_case("NULL")))),
+      value(UnaryRelationalOperator::IsNotNull, tuple((tag_no_case("IS"), space1, tag_no_case("NOT"), space1, tag_no_case("NULL")))),
+      value(UnaryRelationalOperator::IsNull, tuple((tag("=="), space0, tag_no_case("NULL")))),
+      value(UnaryRelationalOperator::IsNotNull, tuple((tag_no_case("!="), space0, tag_no_case("NULL")))),
       map_res(
         tuple((tag_no_case("LIKE"), space1, alt((parse_string_db_quote, parse_string_sp_quote)))),
         |(_, _, mut cow)| to_like_type(&mut cow)
