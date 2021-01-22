@@ -34,7 +34,8 @@ pub enum Literal {
   F64(f64),
   String(String), // "String"
   Opt(Option<Box<Literal>>),
-  // Array() ??  // [,,,]
+  Array2xF64([f64; 2]),
+  // Array() ??  // [,,,] ? So far only used in fonction output?
 }
 
 impl Eq for Literal {}
@@ -160,6 +161,10 @@ impl Literal {
           }.into()
         )
       },
+      Literal::Array2xF64(_) => FieldType::Array {
+        len: 2,
+        atype: Box::new(FieldType::F64)
+      }
     }
   }
 
@@ -180,7 +185,14 @@ impl Literal {
       FieldType::F64 => Literal::F64(Default::default()),
       FieldType::String => Literal::String(Default::default()),
       FieldType::Opt(opt_type) => Literal::Opt(Some(Literal::get_default(opt_type).into())),
-      FieldType::Array(_) => todo!(),
+      FieldType::Array{ len: 2, atype } => {
+        match atype.as_ref() {
+          FieldType::F64 => Literal::Array2xF64(Default::default()),
+          _ => todo!(),
+        }
+      },
+      FieldType::Array{ len: _, atype: _} => todo!(),
+
     }
   }
 
@@ -426,6 +438,7 @@ impl std::fmt::Display for Literal {
         Literal::Opt(opt) => opt.as_ref()
           .map(|l| l.to_string())
           .unwrap_or_else(|| String::from("NULL")),
+        Literal::Array2xF64(v) => format!("[{}, {}]", v[0], v[1]),
       }
     )
   }

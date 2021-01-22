@@ -38,11 +38,16 @@ TODO list
 * [X] Add logical operators: `&&`, `||` (=CONCAT in SQL :o/ ), `AND`, `OR` (case insensitive)
 * [X] Add unary logical operator: `NOT`, `!`
 * [X] Add ternary operator: `condition ? branch true : branch false`
-* [X] Add functions (all case insensitive)
+* [X] Add general functions (all case insensitive)
     + [X] `abs`, `ln`, `log`, `log10`, `pow`, `exp`, `sqrt`
     + [X] trigo: `cos`, `sin`, `tan`, `acos`, `asin`, `atan`, `atan2`
     + [X] conversion: `to_degrees`, `to_radians`, `to_deg`, `to_rad`, `toDegrees`, `toRadians`, `toDeg`, `toRad`
     + [] String operations: `substr`, `to_lower`, `to_higher`, ... ?
+* [ ] Add astrometric functions (case insensitive)
+    + [X] `haversine(ra1_deg, dec1_deg, ra2_deg, dec2_deg)`
+    + [X] `pm_propagate(ra_deg, dec_deg, pmra_mas/yr, pmde_mas/yr, epoch_diff_yr)`, alias: `pmPropagate`
+    + [ ] add `pm_propagate_with_err`
+    + [ ] add `motion_propagate` and `motion_propagate_with_err`
 * [X] Add variadic functions
     + [X] add string concatenation (`str1 || str2` in SQL, here use `concat(str1, str2,)`)
     + [ ] implement `cmin`, `cmax`, `cavg` in `compiled`

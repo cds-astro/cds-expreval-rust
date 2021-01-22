@@ -17,5 +17,5 @@ pub enum FieldType {
   F64,
   String,
   Opt(Box<FieldType>),
-  Array(Box<FieldType>),
+  Array{ len: usize, atype: Box<FieldType>},
 }

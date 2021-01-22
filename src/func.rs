@@ -11,6 +11,11 @@ use nom::combinator::{value, peek};
 use nom::bytes::complete::tag_no_case;
 use nom::character::complete::{char, space0};
 
+use astrometry::{
+  qty::{coo::Coo, pm::PM, epoch::EpochDiff},
+  chepoch
+};
+
 use super::{Token, Operator, Stack};
 use super::literal::Literal;
 use std::str::FromStr;
@@ -65,7 +70,9 @@ pub enum Func {
   // - haversine
   // - vincency
   // - pm_propagate
-
+  Haversine,
+  PmPropagate,
+  // PmPropageWithErr,
   // ToString / format (on by type?)wasm-pa
 }
 
@@ -90,6 +97,8 @@ impl Func {
       |  Func::ParseOptI8 |  Func::ParseOptI16 |  Func::ParseOptI32 |  Func::ParseOptI64
       |  Func::ParseOptF32 |  Func::ParseOptF64 => 1,
       Func::Pow | Func::Atan2 => 2,
+      Func::Haversine => 4, // ra1,dec1,ra2,dec2
+      Func::PmPropagate => 5, // ra,dec,pmRA,pmDec,epochDiff
     }
   }
 
@@ -184,6 +193,12 @@ fn parse_fn<'a, E>(input: &'a str) -> IResult<&'a str, Func, E>
         value(Func::Acos, tag_no_case("arccos")),
         value(Func::Atan2, tag_no_case("arctan2")),
         value(Func::Atan, tag_no_case("arctan")),
+      )),
+      alt((
+        value(Func::Haversine, tag_no_case("hav")),
+        value(Func::Haversine, tag_no_case("haversine")),
+        value(Func::PmPropagate, tag_no_case("pmpropagate")),
+        value(Func::PmPropagate, tag_no_case("pm_propagate")),
       ))
     )),
     pair(space0, peek(char('('))) // do not consume the '('
@@ -262,6 +277,21 @@ impl<'a> Operator<'a> for Func {
         let right = stack.pop().unwrap();
         exec_float_args(&stack.pop().unwrap(), &right, |f1, f2| f1.atan2(f2), |d1, d2| d1.atan2(d2))
       },
+      Func::Haversine => {
+        let dec2_rad = stack.pop().unwrap();
+        let ra2_rad = stack.pop().unwrap();
+        let dec1_rad = stack.pop().unwrap();
+        let ra1_rad = stack.pop().unwrap();
+        haversine(&ra1_rad, &dec1_rad, &ra2_rad, &dec2_rad)
+      },
+      Func::PmPropagate => {
+        let epoch_diff_yr = stack.pop().unwrap();
+        let pmde_mas_per_yr = stack.pop().unwrap();
+        let pmra_mas_per_yr = stack.pop().unwrap();
+        let de_deg = stack.pop().unwrap();
+        let ra_deg = stack.pop().unwrap();
+        pm_propagate(&ra_deg,  &de_deg, &pmra_mas_per_yr, &pmde_mas_per_yr, &epoch_diff_yr)
+      }
     }.map(|res| stack.push(res))
   }
 
@@ -453,6 +483,108 @@ fn to_f64(arg: &Literal) -> Result<f64, String> {
     _ => Err(format!("Datatype {:?} can't be cast to f64!", arg))
   }
 }
+
+fn get_opt_f64(arg: &Literal) -> Result<Option<f64>, String> {
+  match arg {
+    Literal::U8(v) => Ok(Some((*v) as f64)),
+    Literal::U16(v) => Ok(Some((*v) as f64)),
+    Literal::U32(v) => Ok(Some((*v) as f64)),
+    Literal::U64(v) => Ok(Some((*v) as f64)),
+    Literal::I8(v) => Ok(Some((*v) as f64)),
+    Literal::I16(v) => Ok(Some((*v) as f64)),
+    Literal::I32(v) => Ok(Some((*v) as f64)),
+    Literal::I64(v) => Ok(Some((*v) as f64)),
+    Literal::F32(v) => Ok(Some((*v) as f64)),
+    Literal::F64(v) => Ok(Some(*v)),
+    Literal::Opt(opt) =>
+      match opt {
+        Some(l) => get_opt_f64(l),
+        None => Ok(None),
+      },
+    _ => Err(format!("Datatype {:?} can't be cast to f64!", arg))
+  }
+}
+
+fn haversine(ra1_deg: &Literal, dec1_deg: &Literal, ra2_deg: &Literal, dec2_deg: &Literal) -> Result<Literal, String> {
+  let ra1_deg = get_opt_f64(ra1_deg)?;
+  let dec1_deg = get_opt_f64(dec1_deg)?;
+  let ra2_deg = get_opt_f64(ra2_deg)?;
+  let dec2_deg = get_opt_f64(dec2_deg)?;
+  match (ra1_deg, dec1_deg, ra2_deg, dec2_deg) {
+    (Some(ra1_deg), Some(dec1_deg), Some(ra2_deg), Some(dec2_deg))
+      => Ok(Literal::F64(haversine_dist_deg(ra1_deg, dec1_deg, ra2_deg, dec2_deg))),
+    _ => Ok(Literal::Opt(None))
+  }
+}
+
+pub fn haversine_dist_deg(p1_lon_deg: f64, p1_lat_deg: f64, p2_lon_deg: f64, p2_lat_deg: f64) -> f64 {
+  haversine_dist(
+    p1_lon_deg.to_radians(), p1_lat_deg.to_radians(),
+    p2_lon_deg.to_radians(), p2_lat_deg.to_radians()
+  )
+}
+
+pub fn haversine_dist(p1_lon: f64, p1_lat: f64, p2_lon: f64, p2_lat: f64) -> f64 {
+  let shs = squared_half_segment(
+    p2_lon - p1_lon, p2_lat - p1_lat,
+    p1_lat.cos(), p2_lat.cos());
+  sphe_dist(shs)
+}
+
+/// Returns the angular distance corresponding to the given squared half great-circle arc segment
+fn sphe_dist(squared_half_segment: f64) -> f64 {
+  2.0 * squared_half_segment.sqrt().asin()
+}
+/// Returns `(s/2)^2` with `s` the segment (i.e. the Euclidean distance) between
+/// the two given points  `P1` and `P2` on the unit-sphere.
+/// We recall that `s = 2 sin(ad/2)` with `ad` the angular distance between the two points.
+/// # Input
+/// - `dlon` the longitude difference, i.e. (P2.lon - P1.lon), in radians
+/// - `dlat` the latitude difference, i.e. (P2.lat - P1.lat), in radians
+/// - `cos_lat1` cosine of the latitude of the first point
+/// - `cos_lat2` cosine of the latitude of the second point
+fn squared_half_segment(dlon: f64, dlat: f64, cos_lat1: f64, cos_lat2: f64) -> f64 {
+  (0.5 * dlat).sin().powi(2) + cos_lat1 * cos_lat2 * (0.5 * dlon).sin().powi(2)
+}
+
+
+fn pm_propagate(
+  ra_deg: &Literal,
+  de_deg: &Literal,
+  pmra_mas_per_yr: &Literal,
+  pmdec_mas_per_yr: &Literal,
+  delta_epoch_yr: &Literal
+) -> Result<Literal, String> {
+  let ra_deg = get_opt_f64(ra_deg)?;
+  let de_deg = get_opt_f64(de_deg)?;
+  let pmra_mas_yr = get_opt_f64(pmra_mas_per_yr)?;
+  let pmdec_mas_yr = get_opt_f64(pmdec_mas_per_yr)?;
+  let delta_epoch_yr = get_opt_f64(delta_epoch_yr)?;
+  match (ra_deg, de_deg, pmra_mas_yr, pmdec_mas_yr, delta_epoch_yr) {
+    (Some(ra_deg), Some(de_deg), Some(pmra_mas_yr), Some(pmdec_mas_yr), Some(delta_epoch_yr))
+    => {
+      Ok(Literal::Array2xF64(
+        pm_propagate_usual_units(ra_deg, de_deg, pmra_mas_yr, pmdec_mas_yr, delta_epoch_yr)
+      ))
+    },
+    _ => Ok(Literal::Opt(None))
+  }
+}
+
+pub fn pm_propagate_usual_units(
+  ra_deg: f64,
+  de_deg: f64,
+  pmra_mas_per_yr: f64,
+  pmdec_mas_per_yr: f64,
+  delta_epoch_yr: f64
+) -> [f64; 2] {
+  let coo = Coo::from_deg(ra_deg, de_deg);
+  let pm = PM::from_mas_per_year(pmra_mas_per_yr, pmdec_mas_per_yr);
+  let epoch_diff = EpochDiff(delta_epoch_yr);
+  let new_coo = chepoch::pm_propagate(&coo, &pm, epoch_diff);
+  [new_coo.lon.to_degrees(), new_coo.lat.to_degrees()]
+}
+
 
 #[cfg(test)]
 mod tests {

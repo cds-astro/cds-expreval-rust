@@ -3,7 +3,11 @@ use std::slice::Iter;
 use std::ops::{Div, Add, Sub, Mul, Rem, Neg};
 
 use super::Token;
-use crate::func::Func;
+use crate::func::{
+  Func,
+  haversine_dist_deg,
+  pm_propagate_usual_units,
+};
 use crate::var::Variable;
 use super::literal::Literal;
 use super::table::{Table, Row};
@@ -38,6 +42,7 @@ pub enum Node<C: Row> {
   I64(Box<dyn Fn(&C) -> i64 + Sync + Send>),
   F32(Box<dyn Fn(&C) -> f32 + Sync + Send>),
   F64(Box<dyn Fn(&C) -> f64 + Sync + Send>),
+  Array2xF64(Box<dyn Fn(&C) -> [f64; 2] + Sync + Send>),
   String(Box<dyn Fn(&C) -> String + Sync + Send>),
   OptBool(Box<dyn Fn(&C) -> Option<bool> + Sync + Send>),
   OptChar(Box<dyn Fn(&C) -> Option<char> + Sync + Send>),
@@ -52,12 +57,18 @@ pub enum Node<C: Row> {
   OptF32(Box<dyn Fn(&C) -> Option<f32> + Sync + Send>),
   OptF64(Box<dyn Fn(&C) -> Option<f64> + Sync + Send>),
   OptString(Box<dyn Fn(&C) -> Option<String> + Sync + Send>),
+  OptArray2xF64(Box<dyn Fn(&C) -> Option<[f64; 2]> + Sync + Send>)
 }
 
 macro_rules! cast_fn {
   ($fname:ident, $t:ty, $p:path, $op:path, $sel:ident) => {
     fn $fname($sel) -> Result<Node<C>, String> {
       let dt = $sel.get_type();
+      // No op if the type is already the good one
+      if matches!($sel, $p(_)) || matches!($sel, $op(_)) {
+        return Ok($sel);
+      }
+      // Else, cast!
       match $sel {
         Node::Bool(f) => Ok($p(Box::new(move |row| f(row) as u8 as $t))),
         Node::Char(f) => Ok($p(Box::new(move |row| f(row) as u32 as $t))),
@@ -125,6 +136,7 @@ impl<C: 'static + Row> Node<C> {
       Node::F32(_) => FieldType::F32,
       Node::F64(_) => FieldType::F64,
       Node::String(_) => FieldType::String,
+      Node::Array2xF64(_) => FieldType::Array { len: 2, atype: Box::new(FieldType::F64) },
       Node::OptBool(_) => FieldType::Opt(Box::new(FieldType::Bool)),
       Node::OptChar(_) => FieldType::Opt(Box::new(FieldType::Char)),
       Node::OptU8(_) => FieldType::Opt(Box::new(FieldType::U8)),
@@ -138,6 +150,9 @@ impl<C: 'static + Row> Node<C> {
       Node::OptF32(_) => FieldType::Opt(Box::new(FieldType::F32)),
       Node::OptF64(_) => FieldType::Opt(Box::new(FieldType::F64)),
       Node::OptString(_) => FieldType::Opt(Box::new(FieldType::String)),
+      Node::OptArray2xF64(_) => FieldType::Opt(Box::new(
+        FieldType::Array { len: 2, atype: Box::new(FieldType::F64)})
+      ),
     }
   }
 
@@ -156,6 +171,7 @@ impl<C: 'static + Row> Node<C> {
       Node::F32(f) => Ok(Node::OptF32(Box::new(move |row| Some(f(row))))),
       Node::F64(f) => Ok(Node::OptF64(Box::new(move |row| Some(f(row))))),
       Node::String(f) => Ok(Node::OptString(Box::new(move |row| Some(f(row))))),
+      Node::Array2xF64(f) => Ok(Node::OptArray2xF64(Box::new(move |row| Some(f(row))))),
       Node::OptBool(_)
       | Node::OptChar(_)
       | Node::OptU8(_)
@@ -169,11 +185,13 @@ impl<C: 'static + Row> Node<C> {
       | Node::OptF32(_)
       | Node::OptF64(_) 
       | Node::OptString(_)
+      | Node::OptArray2xF64(_)
       => Ok(self),
     }
   }
   
-  fn into_f64(self) -> Result<Node<C>, String>{
+  fn into_f64(self) -> Result<Node<C>, String> {
+    // Could now be replace by cast_f64?
     match self {
       Node::U8(f) => Ok(Node::F64(Box::new(move |row| f(row) as f64))),
       Node::U16(f) => Ok(Node::F64(Box::new(move |row| f(row) as f64))),
@@ -379,6 +397,10 @@ impl<C: 'static + Row> Node<C> {
       Node::I64(f) => Node::String(Box::new(move |row| f(row).to_string())),
       Node::F32(f) => Node::String(Box::new(move |row| f(row).to_string())),
       Node::F64(f) => Node::String(Box::new(move |row| f(row).to_string())),
+      Node::Array2xF64(f) => Node::String(Box::new(move |row| {
+        let a: [f64; 2] = f(row);
+        format!("[{}, {}]", a[0], a[1])
+      })),
       Node::String(f) => Node::String(Box::new(f)),
       Node::OptBool(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
       Node::OptChar(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
@@ -393,6 +415,8 @@ impl<C: 'static + Row> Node<C> {
       Node::OptF32(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
       Node::OptF64(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
       Node::OptString(f) => Node::OptString(f),
+      Node::OptArray2xF64(f) => Node::OptString(
+        Box::new(move |row| f(row).map(|a: [f64; 2]| format!("[{}, {}]", a[0], a[1])))),
     })
   }
 }
@@ -1031,6 +1055,90 @@ fn compile_recur<T: Table>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<
             // 2x f32 or f64 args
             Func::Pow => double_real_arg_func(it, table, |f, s| f.powf(s), |f, s| f.powf(s)),
             Func::Atan2 => double_real_arg_func(it, table, |f, s| f.atan2(s), |f, s| f.atan2(s)),
+            // Astrometric functions
+            Func::Haversine => {
+              let ra1_deg = compile_recur(it, table)?.into_f64()?;
+              let de1_deg = compile_recur(it, table)?.into_f64()?;
+              let ra2_deg = compile_recur(it, table)?.into_f64()?;
+              let de2_deg = compile_recur(it, table)?.into_f64()?;
+              match (ra1_deg, de1_deg, ra2_deg, de2_deg) {
+                // Check if all F64 or one OptF64!!
+                (
+                  Node::F64(ra1_deg), Node::F64(de1_deg),
+                  Node::F64(ra2_deg), Node::F64(de2_deg)
+                ) =>
+                  Ok(
+                    Node::F64(
+                      Box::new(
+                        move |row| haversine_dist_deg(ra1_deg(row), de1_deg(row), ra2_deg(row), de2_deg(row))
+                    ))),
+                // If at least one input is nullable, make all of them nullable (not to have to
+                // deal with the 2^4 = 16 possibilities).
+                (ra1_deg, de1_deg, ra2_deg, de2_deg) => {
+                  let ra1_deg = ra1_deg.into_opt()?;
+                  let de1_deg = de1_deg.into_opt()?;
+                  let ra2_deg = ra2_deg.into_opt()?;
+                  let de2_deg = de2_deg.into_opt()?;
+                  match (ra1_deg, de1_deg, ra2_deg, de2_deg) {
+                    (
+                      Node::OptF64(ra1_deg), Node::OptF64(de1_deg),
+                      Node::OptF64(ra2_deg), Node::OptF64(de2_deg)
+                    ) =>
+                      Ok(
+                        Node::OptF64(
+                          Box::new(
+                            move |row|
+                              match(ra1_deg(row), de1_deg(row), ra2_deg(row), de2_deg(row)) {
+                                (Some(ra1), Some(de1), Some(ra2), Some(de2)) => Some(haversine_dist_deg(ra1, de1, ra2, de2)),
+                                _ => None,
+                              }
+                        ))),
+                    _ => unreachable!()
+                  }
+                },
+              }
+            },
+            Func::PmPropagate => {
+              let ra_deg = compile_recur(it, table)?.into_f64()?;
+              let de_deg = compile_recur(it, table)?.into_f64()?;
+              let pm_ra_mas_per_yr = compile_recur(it, table)?.into_f64()?;
+              let pm_de_mas_per_yr = compile_recur(it, table)?.into_f64()?;
+              let epoch_diff_yr = compile_recur(it, table)?.into_f64()?;
+              match (ra_deg, de_deg, pm_ra_mas_per_yr, pm_de_mas_per_yr, epoch_diff_yr) {
+                // Check if all F64 or at least one OptF64!!
+                (
+                  Node::F64(ra), Node::F64(de),
+                  Node::F64(pmra), Node::F64(pmde),
+                  Node::F64(dt)) =>
+                  Ok(Node::Array2xF64(Box::new(move |row| pm_propagate_usual_units(ra(row), de(row), pmra(row), pmde(row), dt(row))))),
+                // If at least one input is nullable, make all of them nullable (not to have to
+                // deal with the 2^5 = 32 possibilities).
+                (ra_deg, de_deg, pm_ra_mas_per_yr, pm_de_mas_per_yr, epoch_diff_yr) => {
+                  let ra_deg = ra_deg.into_opt()?;
+                  let de_deg = de_deg.into_opt()?;
+                  let pm_ra_mas_per_yr = pm_ra_mas_per_yr.into_opt()?;
+                  let pm_de_mas_per_yr = pm_de_mas_per_yr.into_opt()?;
+                  let epoch_diff_yr = epoch_diff_yr.into_opt()?;
+                  match (ra_deg, de_deg, pm_ra_mas_per_yr, pm_de_mas_per_yr, epoch_diff_yr) {
+                    (
+                      Node::OptF64(ra_deg), Node::OptF64(de_deg),
+                      Node::OptF64(pm_ra_mas_per_yr), Node::OptF64(pm_de_mas_per_yr),
+                      Node::OptF64(epoch_diff_yr)
+                    ) =>
+                      Ok(
+                        Node::OptArray2xF64(
+                          Box::new(
+                            move |row|
+                              match(ra_deg(row), de_deg(row), pm_ra_mas_per_yr(row), pm_de_mas_per_yr(row), epoch_diff_yr(row)) {
+                                (Some(ra), Some(de), Some(pmra), Some(pmde), Some(dt)) => Some(pm_propagate_usual_units(ra, de, pmra, pmde, dt)),
+                                _ => None,
+                              }
+                          ))),
+                    _ => unreachable!()
+                  }
+                },
+              }
+            },
           },
         Token::VarFunc(vf) => {
           let n = vf.n_args;
