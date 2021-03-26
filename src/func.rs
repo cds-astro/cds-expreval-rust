@@ -20,6 +20,7 @@ use super::{Token, Operator, Stack};
 use super::literal::Literal;
 use std::str::FromStr;
 use std::convert::From;
+use astrometry::jname::JNameFmt;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Func {
@@ -67,11 +68,10 @@ pub enum Func {
   Atan,
   Atan2,
   // Astro dedicated?
-  // - haversine
   // - vincency
-  // - pm_propagate
-  Haversine,
-  PmPropagate,
+  JName,       // ("format", ra, dec): 1st argument must be a constant (for compiled version)
+  Haversine,   // (ra1, dec1, ra2, dec2)
+  PmPropagate, // (ra,dec,pmRA,pmDec,epochDiff)
   // PmPropageWithErr,
   // ToString / format (on by type?)wasm-pa
 }
@@ -97,6 +97,7 @@ impl Func {
       |  Func::ParseOptI8 |  Func::ParseOptI16 |  Func::ParseOptI32 |  Func::ParseOptI64
       |  Func::ParseOptF32 |  Func::ParseOptF64 => 1,
       Func::Pow | Func::Atan2 => 2,
+      Func::JName => 3,
       Func::Haversine => 4, // ra1,dec1,ra2,dec2
       Func::PmPropagate => 5, // ra,dec,pmRA,pmDec,epochDiff
     }
@@ -195,6 +196,7 @@ fn parse_fn<'a, E>(input: &'a str) -> IResult<&'a str, Func, E>
         value(Func::Atan, tag_no_case("arctan")),
       )),
       alt((
+        value(Func::JName, tag_no_case("jname")),
         value(Func::Haversine, tag_no_case("hav")),
         value(Func::Haversine, tag_no_case("haversine")),
         value(Func::PmPropagate, tag_no_case("pmpropagate")),
@@ -276,6 +278,12 @@ impl<'a> Operator<'a> for Func {
       Func::Atan2 => {
         let right = stack.pop().unwrap();
         exec_float_args(&stack.pop().unwrap(), &right, |f1, f2| f1.atan2(f2), |d1, d2| d1.atan2(d2))
+      },
+      Func::JName => {
+        let dec_deg = stack.pop().unwrap();
+        let ra_deg = stack.pop().unwrap();
+        let fmt = stack.pop().unwrap();
+        jname(&fmt, &ra_deg, &dec_deg)
       },
       Func::Haversine => {
         let dec2_rad = stack.pop().unwrap();
@@ -375,7 +383,59 @@ impl<'a> Operator<'a> for Func {
       } else {
         Err(String::from("Expected: 2 tokens. Actual: stack too short."))
       }
+    } else if np == 3 {
+      if let (Some(t1), Some(t2), Some(t3)) =
+        (stack.topn(2).clone(), stack.top1().clone(), stack.top().clone()) {
+        if let (Token::Literal(l1), Token::Literal(l2), Token::Literal(l3)) = (t1, t2, t3) {
+          let res_literal = match &self {
+            Func::JName => jname(&l1, &l2, &l3),
+            _ => unreachable!()
+          }?;
+          stack.popn(3);
+          stack.push(Token::Literal(res_literal));
+          Ok(true)
+        } else {
+          Ok(false)
+        }
+      } else {
+        Err(String::from("Expected: 2 tokens. Actual: stack too short."))
+      }
+    } else if np == 4 {
+      if let (Some(t1), Some(t2), Some(t3), Some(t4)) =
+      (stack.topn(3).clone(), stack.topn(2).clone(), stack.top1().clone(), stack.top().clone()) {
+        if let (Token::Literal(l1), Token::Literal(l2), Token::Literal(l3), Token::Literal(l4)) = (t1, t2, t3, t4) {
+          let res_literal = match &self {
+            Func::Haversine => haversine(&l1, &l2, &l3, &l4),
+            _ => unreachable!()
+          }?;
+          stack.popn(4);
+          stack.push(Token::Literal(res_literal));
+          Ok(true)
+        } else {
+          Ok(false)
+        }
+      } else {
+        Err(String::from("Expected: 4 tokens. Actual: stack too short."))
+      }
+    } else if np == 5 {
+      if let (Some(t1), Some(t2), Some(t3), Some(t4), Some(t5)) =
+      (stack.topn(4).clone(), stack.topn(3).clone(), stack.topn(2).clone(), stack.top1().clone(), stack.top().clone()) {
+        if let (Token::Literal(l1), Token::Literal(l2), Token::Literal(l3), Token::Literal(l4), Token::Literal(l5)) = (t1, t2, t3, t4, t5) {
+          let res_literal = match &self {
+            Func::Haversine => pm_propagate(&l1, &l2, &l3, &l4, &l5),
+            _ => unreachable!()
+          }?;
+          stack.popn(5);
+          stack.push(Token::Literal(res_literal));
+          Ok(true)
+        } else {
+          Ok(false)
+        }
+      } else {
+        Err(String::from("Expected: 5 tokens. Actual: stack too short."))
+      }
     } else {
+      // if reached, then check the self.n_params() method!
       unreachable!()
     }
   }
@@ -502,6 +562,39 @@ fn get_opt_f64(arg: &Literal) -> Result<Option<f64>, String> {
         None => Ok(None),
       },
     _ => Err(format!("Datatype {:?} can't be cast to f64!", arg))
+  }
+}
+
+
+// Astrometrical functions
+
+/*pub fn mjd2jd(mjd: f64) -> f64 {
+  mjd + 2400000.5
+}
+
+pub fn jd2mjd(jd: f64) -> f64 {
+  jd - 2400000.5
+}
+
+/// Julian Year = 365.25 days of 86400 seconds.
+pub fn j2000jd() -> f64 {
+  2451545.0
+}
+=> 2000.0 in MJD = 51544.5
+*/
+
+/*
+pub fn epoch2mjd(epoch_in_seconds_since_1970: f64) -> f64 {
+  epoch_in_year / 86400.0 + 40587
+}
+*/
+
+pub fn jname(fmt: &Literal, ra_deg: &Literal, dec_deg: &Literal) -> Result<Literal, String> {
+  // fmt.to_string ok since Literal implements Display
+  let jnfmt = JNameFmt::from_str(&fmt.to_string()).map_err(|e| e.to_string())?;
+  match (get_opt_f64(ra_deg)?, get_opt_f64(dec_deg)?) {
+    (Some(ra_deg), Some(dec_deg)) => Ok(Literal::String(jnfmt.to_str(ra_deg, dec_deg))),
+    _ => Ok(Literal::Opt(None))
   }
 }
 

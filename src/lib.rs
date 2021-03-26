@@ -252,12 +252,18 @@ impl<'a> Token<'a> {
 }
 
 trait Stack<T> {
+  fn popn(&mut self, n: usize);
   fn top(&self) -> Option<T>;
   fn top1(&self) -> Option<T>;
   fn topn(&self, n: usize) -> Option<T>;
 }
 
 impl<T: Clone> Stack<T> for Vec<T> {
+  fn popn(&mut self, n: usize) {
+    for _ in 0..n {
+      self.pop();
+    }
+  }
   fn top(&self) -> Option<T> {
     if self.is_empty() {
       return None;

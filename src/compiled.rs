@@ -1,4 +1,4 @@
-use std::iter::Rev;
+use std::iter::{Rev, Peekable};
 use std::slice::Iter;
 use std::ops::{Div, Add, Sub, Mul, Rem, Neg};
 
@@ -18,6 +18,7 @@ use super::arithmetic_op::{ArithmeticOperator, UnaryArithmeticOperator, Pow};
 use std::str::FromStr;
 use crate::cast::Cast;
 use crate::var_func::VarFunc;
+use astrometry::jname::JNameFmt;
 
 /*
 We could try to use this see if we spare time (actually not calling a function when constant)!!
@@ -213,7 +214,7 @@ impl<C: 'static + Row> Node<C> {
       Node::OptI64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| r as f64)))),
       Node::OptF32(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| r as f64)))),
       Node::OptF64(f) => Ok(Node::OptF64(f)),
-    _ => Err(String::from("Unable to transform Node into Node of f64"))
+      _ => Err(String::from("Unable to transform Node into Node of f64"))
     }
   }
 
@@ -481,6 +482,7 @@ fn get_var_node<T: Table>(var: &Variable, table: &T) -> Result<Node<T::RowType>,
 {
   let field_index = match var {
     Variable::ColName(ref cname) => {
+      println!("name: {}", cname);
       table.col_index(cname) as u16
     },
     Variable::ColIndex(ref cindex) => {
@@ -769,10 +771,10 @@ fn get_boxed_arithm_op_opt_right<C, L, R, LT, RT, T>(left: L, right: R, op: Arit
 {
   match op {
     ArithmeticOperator::Add => Box::new(move |row| right(row).map(|r| left(row) + r)),
-    ArithmeticOperator::Sub => Box::new(move |row| right(row).map(|r| left(row)  - r)),
-    ArithmeticOperator::Mul => Box::new(move |row| right(row).map(|r| left(row)  * r)),
-    ArithmeticOperator::Div => Box::new(move |row| right(row).map(|r| left(row)  / r)),
-    ArithmeticOperator::Rem => Box::new(move |row| right(row).map(|r| left(row)  % r)),
+    ArithmeticOperator::Sub => Box::new(move |row| right(row).map(|r| left(row) - r)),
+    ArithmeticOperator::Mul => Box::new(move |row| right(row).map(|r| left(row) * r)),
+    ArithmeticOperator::Div => Box::new(move |row| right(row).map(|r| left(row) / r)),
+    ArithmeticOperator::Rem => Box::new(move |row| right(row).map(|r| left(row) % r)),
   }
 }
 
@@ -791,10 +793,10 @@ fn get_boxed_arithm_op_opt_both<C, L, R, LT, RT, T>(left: L, right: R, op: Arith
 {
   match op {
     ArithmeticOperator::Add => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l + r))),
-    ArithmeticOperator::Sub => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  - r))),
-    ArithmeticOperator::Mul => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  * r))),
-    ArithmeticOperator::Div => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  / r))),
-    ArithmeticOperator::Rem => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  % r))),
+    ArithmeticOperator::Sub => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l - r))),
+    ArithmeticOperator::Mul => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l * r))),
+    ArithmeticOperator::Div => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l / r))),
+    ArithmeticOperator::Rem => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l % r))),
   }
 }
 
@@ -804,7 +806,7 @@ fn get_boxed_arithm_op_opt_both<C, L, R, LT, RT, T>(left: L, right: R, op: Arith
 // FUNC
 // - univar
 
-fn abs_func<T: Table>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<T::RowType>, String> {
+fn abs_func<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Result<Node<T::RowType>, String> {
   let elem = compile_recur(it, table)?;
   match elem {
     Node::I8(f) => Ok(Node::I8(Box::new(move |row| f(row).abs()))),
@@ -824,7 +826,7 @@ fn abs_func<T: Table>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<T::Ro
 }
 
 fn single_real_arg_func<T: Table, F, D>(
-  it: &mut Rev<Iter<Token>>, 
+  it: &mut Peekable<Rev<Iter<Token>>>,
   table: &T,
   funcf: F,
   funcd: D
@@ -860,7 +862,7 @@ fn single_real_arg_func<T: Table, F, D>(
 }
 
 fn double_real_arg_func<T: Table, F, D>(
-  it: &mut Rev<Iter<Token>>,
+  it: &mut Peekable<Rev<Iter<Token>>>,
   table: &T,
   funcf: F,
   funcd: D
@@ -869,9 +871,9 @@ fn double_real_arg_func<T: Table, F, D>(
     F: 'static + Fn(f32, f32) -> f32 + Sync + Send,
     D: 'static + Fn(f64, f64) -> f64 + Sync + Send,
 {
-  let first = compile_recur(it, table)?;
-  let second = compile_recur(it, table)?;
-  match (first, second) {
+  let right = compile_recur(it, table)?;
+  let left = compile_recur(it, table)?;
+  match (left, right) {
     (Node::F32(f) , Node::F32(s)) => Ok(Node::F32(Box::new(move |row| funcf(f(row), s(row))))),
     (Node::F32(f) , Node::OptF32(s)) => Ok(Node::OptF32(Box::new(move |row| s(row).map(|s| funcf(f(row), s))))),
     (Node::OptF32(f) , Node::F32(s)) => Ok(Node::OptF32(Box::new(move |row| f(row).map(|f| funcf(f, s(row)))))),
@@ -944,7 +946,7 @@ fn double_real_arg_func<T: Table, F, D>(
   }
 }
 
-fn parse_func<T, O>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<T::RowType>, String>
+fn parse_func<T, O>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Result<Node<T::RowType>, String>
   where
     T: Table,
     O: FromStr + NodeFrom + Default
@@ -952,13 +954,24 @@ fn parse_func<T, O>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<T::RowT
   let elem = compile_recur(it, table)?;
   match elem {
     Node::String(f) => {
-      Ok(O::node_from::<T::RowType>(Box::new(move |row| O::from_str(f(row).as_str()).unwrap_or_default())))
+      Ok(O::node_from::<T::RowType>(
+        Box::new(
+          move |row| O::from_str(f(row).as_str()).unwrap_or_default())
+      ))
+    },
+    Node::OptString(f) => {
+      Ok(O::node_from::<T::RowType>(
+        Box::new(
+          move |row| f(row).map(
+              |s| O::from_str(s.as_str()).unwrap_or_default())
+            .unwrap_or(O::default()))
+      ))
     },
     _ => Err(String::from("Parse only possible for input String"))
   }
 }
 
-fn parse_opt_func<T, O>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<T::RowType>, String>
+fn parse_opt_func<T, O>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Result<Node<T::RowType>, String>
   where
     T: Table,
     O: FromStr + NodeFrom + Default
@@ -977,7 +990,7 @@ fn parse_opt_func<T, O>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<T::
           move |row| f(row).map(|s| O::from_str(s.as_str()).ok()).flatten()
       )))
     },
-    _ => Err(String::from("Parse only possible for input String or OptString"))
+    _ => Err(String::from("Optional parse only possible for input String or OptString"))
   }
 }
 
@@ -985,10 +998,19 @@ fn parse_opt_func<T, O>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<T::
 /// (i.e. the input is the output of the shunting-yard algorithm).
 /// The Node is a simple enum containing the the closure associated with its return type.
 pub fn compile<T: Table>(postfix_tokens: Vec<Token>, table: &T) -> Result<Node<T::RowType>, String> {
-  compile_recur(&mut postfix_tokens.iter().rev(), table)
+  /*println!("Postfix:");
+  for t in postfix_tokens.iter() {
+    println!("{:?}", t);
+  }
+  println!("Infix:");
+  for t in postfix_tokens.iter().rev() {
+    println!("{:?}", t);
+  }*/
+  compile_recur(&mut postfix_tokens.iter().rev().peekable(), table)
 }
 
-fn compile_recur<T: Table>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<T::RowType>, String> {
+fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Result<Node<T::RowType>, String> {
+  println!("{:?}", it.peek());
   match it.next() {
     None => Err(String::from("Tokens depleted!")),
     Some(token) => {
@@ -1056,11 +1078,54 @@ fn compile_recur<T: Table>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<
             Func::Pow => double_real_arg_func(it, table, |f, s| f.powf(s), |f, s| f.powf(s)),
             Func::Atan2 => double_real_arg_func(it, table, |f, s| f.atan2(s), |f, s| f.atan2(s)),
             // Astrometric functions
+            Func::JName => {
+              let de_deg = compile_recur(it, table)?.into_f64()?;
+              let ra_deg = compile_recur(it, table)?.into_f64()?;
+              if let Some(&&Token::Literal(Literal::String(fmt))) = it.peek().as_ref() {
+                // The format is the sae for all rows
+                let jnfmt = JNameFmt::from_str(fmt).map_err(|e| e.to_string())?;
+                it.next(); // Consume the peeked token
+                match (ra_deg, de_deg) {
+                  // Both are F64
+                  (Node::F64(ra_deg), Node::F64(de_deg)) => {
+                    Ok(Node::String(Box::new(move |row| jnfmt.to_str(ra_deg(row), de_deg(row)))))
+                  },
+                  // At least one is an OptF64
+                  (ra_deg, de_deg) => {
+                    let ra_deg = ra_deg.into_opt()?;
+                    let de_deg = de_deg.into_opt()?;
+                    match (ra_deg, de_deg) {
+                      (Node::OptF64(ra_deg), Node::OptF64(de_deg)) => {
+                        Ok(Node::OptString(Box::new(
+                          move |row|
+                            match(ra_deg(row), de_deg(row)) {
+                              (Some(ra), Some(de)) => Some(jnfmt.to_str(ra, de)),
+                              _ => None,
+                            }
+                        )))
+                      },
+                      _ => unreachable!()
+                    }
+                  }
+                }
+              } else {
+                // The format is different for each row
+                let fmt = compile_recur(it, table)?;
+                match (fmt, ra_deg, de_deg) {
+                  (Node::String(fmt), Node::F64(ra_deg), Node::F64(de_deg)) => {
+                    todo!()
+                  },
+                  (fmt, ra_deg, de_deg) => {
+                    todo!()
+                  }
+                }
+              }
+            },
             Func::Haversine => {
-              let ra1_deg = compile_recur(it, table)?.into_f64()?;
-              let de1_deg = compile_recur(it, table)?.into_f64()?;
-              let ra2_deg = compile_recur(it, table)?.into_f64()?;
               let de2_deg = compile_recur(it, table)?.into_f64()?;
+              let ra2_deg = compile_recur(it, table)?.into_f64()?;
+              let de1_deg = compile_recur(it, table)?.into_f64()?;
+              let ra1_deg = compile_recur(it, table)?.into_f64()?;
               match (ra1_deg, de1_deg, ra2_deg, de2_deg) {
                 // Check if all F64 or one OptF64!!
                 (
@@ -1099,11 +1164,11 @@ fn compile_recur<T: Table>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<
               }
             },
             Func::PmPropagate => {
-              let ra_deg = compile_recur(it, table)?.into_f64()?;
-              let de_deg = compile_recur(it, table)?.into_f64()?;
-              let pm_ra_mas_per_yr = compile_recur(it, table)?.into_f64()?;
-              let pm_de_mas_per_yr = compile_recur(it, table)?.into_f64()?;
               let epoch_diff_yr = compile_recur(it, table)?.into_f64()?;
+              let pm_de_mas_per_yr = compile_recur(it, table)?.into_f64()?;
+              let pm_ra_mas_per_yr = compile_recur(it, table)?.into_f64()?;
+              let de_deg = compile_recur(it, table)?.into_f64()?;
+              let ra_deg = compile_recur(it, table)?.into_f64()?;
               match (ra_deg, de_deg, pm_ra_mas_per_yr, pm_de_mas_per_yr, epoch_diff_yr) {
                 // Check if all F64 or at least one OptF64!!
                 (
@@ -1402,8 +1467,8 @@ fn compile_recur<T: Table>(it: &mut Rev<Iter<Token>>, table: &T) -> Result<Node<
         },
         Token::Branch(b)  => {
           // Compile both branches
-          let btrue = compile(b.btrue.clone(), table)?;
           let bfals = compile(b.bfals.clone(), table)?;
+          let btrue = compile(b.btrue.clone(), table)?;
           // Ensures that both branches have compatible types
           let (mut btrue, mut bfals) = to_compatible_type(btrue, bfals)?;
           // If one is optional, ensure that the other is also optional

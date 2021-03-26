@@ -16,8 +16,8 @@ It supports quite a large bunch of datatypes: `boolean`, `char`, `u8`, `u16`, `u
 for each of those basic types.
 
 
-Implementaton insight
----------------------
+Implementation insight
+----------------------
 
 The expression "compilation" is made of 2 or 3 steps
 * Lexical analysis, based on [nom](https://github.com/Geal/nom).  
@@ -28,10 +28,16 @@ Then you can either:
 * or first perform an additional pass to create an implicit AST based on closure objects (`Box<dyn Closure>`),
 obtaining in output a (boxed) closure taking a row in input
 
+WARNINGS
+--------
+
+* using a non-optional parse (i.e., e.g., `parseF64` instead of `parseOptF64`)
+  on an optional field return the default value (e.g. `0` for a float). 
 
 TODO list
 ---------
 
+* [ ] Write tests, tests and tests!! (Comparing e.g. with SQLite queries)
 * [X] Add column index and column name:  `$i`, `${name}`, simple column name matching `[_a-zA-Z0-9]+` (but not matching a number)
 * [X] Add binary relational operators: `<`, '<=', `>`, `>=`, `=`, `==`, `!=`, `<>`, `EQ`, `NE`, `LT`, `LE`, `GE`, `GE`, `EQ`, `NE` (case insensitive)
 * [X] Add unary relational operators: `IS NULL`, `IS NOT NULL`, `LIKE` (case insensitive)
@@ -236,5 +242,3 @@ Other related projects in Rust
 * [meval-rs](https://github.com/rekka/meval-rs)
 * [yard](https://github.com/squiidz/yard)
 * [rust-yard](https://github.com/simon-whitehead/rust-yard/)
-
-
