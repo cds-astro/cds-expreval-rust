@@ -482,7 +482,6 @@ fn get_var_node<T: Table>(var: &Variable, table: &T) -> Result<Node<T::RowType>,
 {
   let field_index = match var {
     Variable::ColName(ref cname) => {
-      println!("name: {}", cname);
       table.col_index(cname) as u16
     },
     Variable::ColIndex(ref cindex) => {
@@ -1010,7 +1009,6 @@ pub fn compile<T: Table>(postfix_tokens: Vec<Token>, table: &T) -> Result<Node<T
 }
 
 fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Result<Node<T::RowType>, String> {
-  println!("{:?}", it.peek());
   match it.next() {
     None => Err(String::from("Tokens depleted!")),
     Some(token) => {
