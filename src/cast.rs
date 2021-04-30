@@ -101,8 +101,9 @@ impl<'a> Operator<'a> for Cast {
     1 // unreachable!()
   }
 
+  // is_left_to_right associative
   fn is_left_associative(&self) -> bool {
-   true
+   false
   }
 
   fn eval(&self, stack: &mut Vec<Literal>) -> Result<(), String> {

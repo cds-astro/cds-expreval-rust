@@ -1,6 +1,6 @@
 //! Define possible field types, used e.g. in cast operations.
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum FieldType {
   Null,
   Bool,

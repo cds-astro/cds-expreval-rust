@@ -41,6 +41,7 @@ mod var_func;
 mod branch;
 mod logical_op;
 mod relational_op;
+mod bitwise_op;
 mod arithmetic_op;
 
 use self::literal::Literal;
@@ -55,6 +56,7 @@ use self::arithmetic_op::{UnaryArithmeticOperator, ArithmeticOperator, parse_ari
 use crate::table::{Table, TableExp};
 use crate::compiled::{Node, compile};
 use nom::bytes::complete::tag_no_case;
+use crate::bitwise_op::BitOperator;
 
 /*
 pub fn parse_bool_exp(expr: &str, schema: &TupleSchema) -> Result<ParsedBooleanExpr, Error> {
@@ -118,6 +120,7 @@ pub enum Token<'a> {
   RelationalOperator(RelationalOperator),
   UnaryArithmeticOperator(UnaryArithmeticOperator),
   ArithmeticOperator(ArithmeticOperator),
+  BitOperator(BitOperator),
   // Delimiteurs
   Coma,         // ',' only used in mutli-valued function
   LeftParen,    // '('
@@ -155,6 +158,7 @@ impl<'a> Token<'a> {
     let uref10 = unary.clone();
     let uref11 = unary.clone();
     let uref12 = unary.clone();
+    let uref13 = unary.clone();
     many1(
       delimited(
           space0,
@@ -200,13 +204,19 @@ impl<'a> Token<'a> {
           map(Func::parse, Token::Function), // function name only
           map(VarFunc::parse, Token::VarFuncName), // variadic function name only
           map(UnaryRelationalOperator::parse, Token::UnaryRelationalOperator),
-          map(RelationalOperator::parse, move |r| {
-            uref7.set(true);
-            Token::RelationalOperator(r)
-          }),
           map(LogicalOperator::parse, move |l| {
-            uref8.set(true);
+            uref7.set(true);
             Token::LogicalOperator(l)
+          }),
+          // Bitwise operators & and | must be parsed after logical operators && and ||
+          // but bitwise operators << and >> must be parsed before relational operators > and <
+          map(BitOperator::parse, move |l| {
+            uref13.set(true);
+            Token::BitOperator(l)
+          }),
+          map(RelationalOperator::parse, move |r| {
+            uref8.set(true);
+            Token::RelationalOperator(r)
           }),
           // Must be place after RelationalOperator since RelationalOperator
           // contains the != tag
@@ -240,6 +250,7 @@ impl<'a> Token<'a> {
       Token::LogicalOperator(o) => o.try_eval_literal(stack),
       Token::UnaryRelationalOperator(o) => o.try_eval_literal(stack),
       Token::RelationalOperator(o) => o.try_eval_literal(stack),
+      Token::BitOperator(o) => o.try_eval_literal(stack),
       Token::UnaryArithmeticOperator(o) => o.try_eval_literal(stack),
       Token::ArithmeticOperator(o) => o.try_eval_literal(stack),
       Token::Function(o) => o.try_eval_literal(stack),
@@ -472,6 +483,7 @@ pub fn shunting_yard<'a>(tokens: Vec<Token<'a>>) -> Result<Vec<Token<'a>>, Strin
     match token.clone() {
       Token::Variable(_) | Token::Literal(_) => sy.push(token),
       Token::LeftParen => sy.push_op(token),
+      Token::BitOperator(op) => shunting_yard_op(token, op, &mut sy)?,
       Token::LogicalOperator(op) => shunting_yard_op(token, op, &mut sy)?,
       Token::RelationalOperator(op) => shunting_yard_op(token, op, &mut sy)?,
       Token::ArithmeticOperator(op) => shunting_yard_op(token, op, &mut sy)?,
@@ -537,6 +549,7 @@ fn shunting_yard_op<'a, O: Operator<'a>>(
       Token::LogicalOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
       Token::Cast(cast_op) => if in_shunting_yard_op(&operator, cast_op, sy)? { break; },
       Token::UnaryRelationalOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
+      Token::BitOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
       Token::RelationalOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
       Token::ArithmeticOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
       Token::UnaryArithmeticOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
@@ -593,6 +606,7 @@ pub fn eval(postfix_tokens: &[Token]) -> Result<literal::Literal, String> {
       Token::Function(f) => f.eval(&mut stack)?,
       Token::Cast(f) => f.eval(&mut stack)?,
       Token::UnaryLogicalOperator(f) => f.eval(&mut stack)?,
+      Token::BitOperator(f) => f.eval(&mut stack)?,
       Token::LogicalOperator(f) => f.eval(&mut stack)?,
       Token::UnaryRelationalOperator(f) => f.eval(&mut stack)?,
       Token::RelationalOperator(f) => f.eval(&mut stack)?,
@@ -781,7 +795,7 @@ mod tests {
 
     let s = "cmin(1, 2, 3, 4)";
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::U64(1))]));
+    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::U32(1))]));
 
     let s = "cmax(1, 2.0, 'c', \"toto\")";
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;

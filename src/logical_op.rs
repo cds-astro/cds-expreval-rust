@@ -49,6 +49,7 @@ impl<'a> Operator<'a> for UnaryLogicalOperator {
     2
   }
 
+  // is_left_to_right associative
   fn is_left_associative(&self) -> bool {
     false
   }
@@ -63,6 +64,7 @@ impl<'a> Operator<'a> for UnaryLogicalOperator {
     if let Some(token) = stack.top() {
       if let Token::Literal(literal) = &token {
         self.literal_apply(literal).map(|l|  {
+          stack.pop();
           stack.push(Token::Literal(l));
           true
         })
@@ -146,6 +148,7 @@ impl<'a> Operator<'a> for LogicalOperator {
     }
   }
 
+  // is_left_to_right associative
   fn is_left_associative(&self) -> bool {
     true
   }

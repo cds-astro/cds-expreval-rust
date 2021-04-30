@@ -163,10 +163,12 @@ impl UnaryArithmeticOperator {
 }
 
 impl<'a> Operator<'a> for UnaryArithmeticOperator {
+
   fn precedence(&self) -> u8 {
     2
   }
 
+  // is_left_to_right associative
   fn is_left_associative(&self) -> bool {
     false
   }
@@ -278,11 +280,9 @@ impl<'a> Operator<'a> for ArithmeticOperator {
     }
   }
 
+  // is_left_to_right associative
   fn is_left_associative(&self) -> bool {
-    match *self {
-      ArithmeticOperator::Rem => false,
-      _ => true,
-    }
+    true
   }
 
   fn eval(&self, stack: &mut Vec<Literal>) -> Result<(), String> {

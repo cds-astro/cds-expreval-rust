@@ -104,6 +104,7 @@ impl<'a> Operator<'a> for UnaryRelationalOperator {
     7 // same as the "==" precedence
   }
 
+  // is_left_to_right associative
   fn is_left_associative(&self) -> bool {
     true
   }

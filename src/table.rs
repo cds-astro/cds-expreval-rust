@@ -264,7 +264,7 @@ mod tests {
     let node = compile_expression(s, &DummyTable{}).unwrap();
     println!("Parse 2 in: {} mus", now.elapsed().unwrap().as_micros());
     
-    let n = 10_000_000;
+    let n = 1_000_000;
     // let rows: Vec<(f32, f32, f32)> = (0..n).map(|i| (0.1 * i as f32, 0.2 * i as f32, 0.3 * i as f32)).collect();
     let rows: Vec<[f32; 3]> = (0..n).map(|i| [0.1 * i as f32, 0.2 * i as f32, 0.3 * i as f32]).collect();
 

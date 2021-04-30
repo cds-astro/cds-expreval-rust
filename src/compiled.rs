@@ -1,6 +1,7 @@
 use std::iter::{Rev, Peekable};
 use std::slice::Iter;
 use std::ops::{Div, Add, Sub, Mul, Rem, Neg};
+use std::ops::{BitAnd, BitOr, BitXor, Shl, Shr};
 
 use super::Token;
 use crate::func::{
@@ -19,6 +20,7 @@ use std::str::FromStr;
 use crate::cast::Cast;
 use crate::var_func::VarFunc;
 use astrometry::jname::JNameFmt;
+use crate::bitwise_op::BitOperator;
 
 /*
 We could try to use this see if we spare time (actually not calling a function when constant)!!
@@ -680,6 +682,104 @@ fn get_boxed_relational_op_opt_both<C, L, R, LT, RT>(left: L, right: R, op: Rela
   }
 }
 
+// BIT OP
+
+fn get_boxed_bit_op<C, L, R, LT, RT, T>(left: L, right: R, op: BitOperator)
+  -> Box<dyn Fn(&C) -> T + Sync + Send>
+  where
+      C: Row,
+      L: 'static + Fn(&C) -> LT + Sync + Send,
+      R: 'static + Fn(&C) -> RT + Sync + Send,
+      LT: Add<RT, Output=T>
+      + BitAnd<RT, Output=T>
+      + BitOr<RT, Output=T>
+      + BitXor<RT, Output=T>
+      + Shl<RT, Output=T>
+      + Shr<RT, Output=T>
+{
+  match op {
+    BitOperator::And => Box::new(move |row| left(row) & right(row)),
+    BitOperator::Or  => Box::new(move |row| left(row) | right(row)),
+    BitOperator::Xor => Box::new(move |row| left(row) ^ right(row)),
+    BitOperator::Shl => Box::new(move |row| left(row) << right(row)),
+    BitOperator::Shr => Box::new(move |row| left(row) >> right(row)),
+  }
+}
+
+fn get_boxed_bit_op_opt_left<C, L, R, LT, RT, T>(left: L, right: R, op: BitOperator)
+  -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
+  where
+    C: Row,
+    L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
+    R: 'static + Fn(&C) -> RT + Sync + Send,
+    LT: Add<RT, Output=T>
+    + BitAnd<RT, Output=T>
+    + BitOr<RT, Output=T>
+    + BitXor<RT, Output=T>
+    + Shl<RT, Output=T>
+    + Shr<RT, Output=T>
+{
+  match op {
+    BitOperator::And => Box::new(move |row| left(row).map(|l| l & right(row))),
+    BitOperator::Or  => Box::new(move |row| left(row).map(|l| l | right(row))),
+    BitOperator::Xor => Box::new(move |row| left(row).map(|l| l ^ right(row))),
+    BitOperator::Shl => Box::new(move |row| left(row).map(|l| l << right(row))),
+    BitOperator::Shr => Box::new(move |row| left(row).map(|l| l >> right(row))),
+  }
+}
+
+fn get_boxed_bit_op_opt_right<C, L, R, LT, RT, T>(left: L, right: R, op: BitOperator)
+  -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
+  where
+    C: Row,
+    L: 'static + Fn(&C) -> LT + Sync + Send,
+    R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
+    LT: Add<RT, Output=T>
+    + BitAnd<RT, Output=T>
+    + BitOr<RT, Output=T>
+    + BitXor<RT, Output=T>
+    + Shl<RT, Output=T>
+    + Shr<RT, Output=T>
+{
+  match op {
+    BitOperator::And => Box::new(move |row| right(row).map(|r| left(row) & r)),
+    BitOperator::Or  => Box::new(move |row| right(row).map(|r| left(row) | r)),
+    BitOperator::Xor => Box::new(move |row| right(row).map(|r| left(row) ^ r)),
+    BitOperator::Shl => Box::new(move |row| right(row).map(|r| left(row) << r)),
+    BitOperator::Shr => Box::new(move |row| right(row).map(|r| left(row) >> r)),
+  }
+}
+
+fn get_boxed_bit_op_opt_both<C, L, R, LT, RT, T>(left: L, right: R, op: BitOperator)
+                                                 -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
+  where
+    C: Row,
+    L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
+    R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
+    LT: Add<RT, Output=T>
+    + BitAnd<RT, Output=T>
+    + BitOr<RT, Output=T>
+    + BitXor<RT, Output=T>
+    + Shl<RT, Output=T>
+    + Shr<RT, Output=T>
+{
+  match op {
+    BitOperator::And => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l & r))),
+    BitOperator::Or  => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l | r))),
+    BitOperator::Xor => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l ^ r))),
+    BitOperator::Shl => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l << r))),
+    BitOperator::Shr => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l >> r))),
+  }
+  /*match op {
+    RelationalOperator::Lt => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  < r)).unwrap_or(false)),
+    RelationalOperator::Le => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  <= r)).unwrap_or(false)),
+    RelationalOperator::Ge => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  >= r)).unwrap_or(false)),
+    RelationalOperator::Gt => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  > r)).unwrap_or(false)),
+    RelationalOperator::Eq => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  == r)).unwrap_or(false)),
+    RelationalOperator::Ne => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  != r)).unwrap_or(false)),
+  }*/
+}
+
 // ARITHMETIC OP
 // - unary
 
@@ -1323,6 +1423,49 @@ fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Re
                 _ => Err(format!("Incompatible arg type. Expected: Bool or OptBool. Actual: {:?}", elem.get_type())),
               }
             },
+          }
+        },
+        Token::BitOperator(op) => {
+          let right = compile_recur(it, table)?;
+          let left = compile_recur(it, table)?;
+          // TODO: make a more complex switch case instead of using "to_compatible_type"
+          let (left, right) = to_compatible_type(left, right)?;
+          // - save types to print in case of error
+          let (left_type, right_type) = (left.get_type(), right.get_type());
+          match (left, right) {
+            (Node::U8(l), Node::U8(r)) => Ok(Node::U8(get_boxed_bit_op(l, r, op.clone()))),
+            (Node::U16(l), Node::U16(r)) => Ok(Node::U16(get_boxed_bit_op(l, r, op.clone()))),
+            (Node::U32(l), Node::U32(r)) => Ok(Node::U32(get_boxed_bit_op(l, r, op.clone()))),
+            (Node::U64(l), Node::U64(r)) => Ok(Node::U64(get_boxed_bit_op(l, r, op.clone()))),
+            (Node::I8(l), Node::I8(r)) => Ok(Node::I8(get_boxed_bit_op(l, r, op.clone()))),
+            (Node::I16(l), Node::I16(r)) => Ok(Node::I16(get_boxed_bit_op(l, r, op.clone()))),
+            (Node::I32(l), Node::I32(r)) => Ok(Node::I32(get_boxed_bit_op(l, r, op.clone()))),
+            (Node::I64(l), Node::I64(r)) => Ok(Node::I64(get_boxed_bit_op(l, r, op.clone()))),
+            (Node::U8(l), Node::OptU8(r)) => Ok(Node::OptU8(get_boxed_bit_op_opt_right(l, r, op.clone()))),
+            (Node::U16(l), Node::OptU16(r)) => Ok(Node::OptU16(get_boxed_bit_op_opt_right(l, r, op.clone()))),
+            (Node::U32(l), Node::OptU32(r)) => Ok(Node::OptU32(get_boxed_bit_op_opt_right(l, r, op.clone()))),
+            (Node::U64(l), Node::OptU64(r)) => Ok(Node::OptU64(get_boxed_bit_op_opt_right(l, r, op.clone()))),
+            (Node::I8(l), Node::OptI8(r)) => Ok(Node::OptI8(get_boxed_bit_op_opt_right(l, r, op.clone()))),
+            (Node::I16(l), Node::OptI16(r)) => Ok(Node::OptI16(get_boxed_bit_op_opt_right(l, r, op.clone()))),
+            (Node::I32(l), Node::OptI32(r)) => Ok(Node::OptI32(get_boxed_bit_op_opt_right(l, r, op.clone()))),
+            (Node::I64(l), Node::OptI64(r)) => Ok(Node::OptI64(get_boxed_bit_op_opt_right(l, r, op.clone()))),
+            (Node::OptU8(l), Node::U8(r)) => Ok(Node::OptU8(get_boxed_bit_op_opt_left(l, r, op.clone()))),
+            (Node::OptU16(l), Node::U16(r)) => Ok(Node::OptU16(get_boxed_bit_op_opt_left(l, r, op.clone()))),
+            (Node::OptU32(l), Node::U32(r)) => Ok(Node::OptU32(get_boxed_bit_op_opt_left(l, r, op.clone()))),
+            (Node::OptU64(l), Node::U64(r)) => Ok(Node::OptU64(get_boxed_bit_op_opt_left(l, r, op.clone()))),
+            (Node::OptI8(l), Node::I8(r)) => Ok(Node::OptI8(get_boxed_bit_op_opt_left(l, r, op.clone()))),
+            (Node::OptI16(l), Node::I16(r)) => Ok(Node::OptI16(get_boxed_bit_op_opt_left(l, r, op.clone()))),
+            (Node::OptI32(l), Node::I32(r)) => Ok(Node::OptI32(get_boxed_bit_op_opt_left(l, r, op.clone()))),
+            (Node::OptI64(l), Node::I64(r)) => Ok(Node::OptI64(get_boxed_bit_op_opt_left(l, r, op.clone()))),
+            (Node::OptU8(l), Node::OptU8(r)) => Ok(Node::OptU8(get_boxed_bit_op_opt_both(l, r, op.clone()))),
+            (Node::OptU16(l), Node::OptU16(r)) => Ok(Node::OptU16(get_boxed_bit_op_opt_both(l, r, op.clone()))),
+            (Node::OptU32(l), Node::OptU32(r)) => Ok(Node::OptU32(get_boxed_bit_op_opt_both(l, r, op.clone()))),
+            (Node::OptU64(l), Node::OptU64(r)) => Ok(Node::OptU64(get_boxed_bit_op_opt_both(l, r, op.clone()))),
+            (Node::OptI8(l), Node::OptI8(r)) => Ok(Node::OptI8(get_boxed_bit_op_opt_both(l, r, op.clone()))),
+            (Node::OptI16(l), Node::OptI16(r)) => Ok(Node::OptI16(get_boxed_bit_op_opt_both(l, r, op.clone()))),
+            (Node::OptI32(l), Node::OptI32(r)) => Ok(Node::OptI32(get_boxed_bit_op_opt_both(l, r, op.clone()))),
+            (Node::OptI64(l), Node::OptI64(r)) => Ok(Node::OptI64(get_boxed_bit_op_opt_both(l, r, op.clone()))),
+            _ => Err(format!("Incompatible arg type: {:?} and {:?}", left_type, right_type)),
           }
         },
         Token::RelationalOperator(op) => {

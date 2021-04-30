@@ -70,6 +70,12 @@ pub enum Func {
   // Astro dedicated?
   // - vincency
   JName,       // ("format", ra, dec): 1st argument must be a constant (for compiled version)
+  // mjd2gregorian_year
+  // gregorian_year2mjd
+  // mjd2julian_epoch
+  // julian_epoch2mjd
+  // jd2mjd
+  // mjd2jd
   Haversine,   // (ra1, dec1, ra2, dec2)
   PmPropagate, // (ra,dec,pmRA,pmDec,epochDiff)
   // PmPropageWithErr,
@@ -273,6 +279,7 @@ impl<'a> Operator<'a> for Func {
       Func::ParseOptF64 => exec_parse_opt_arg::<f64>(&stack.pop().unwrap()),
       Func::Pow => {
         let right = stack.pop().unwrap();
+        // TODO: check if both args are integers to implement power of integers!
         exec_float_args(&stack.pop().unwrap(), &right, |f1, f2| f1.powf(f2), |d1, d2| d1.powf(d2))
       },
       Func::Atan2 => {

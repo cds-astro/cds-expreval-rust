@@ -253,6 +253,16 @@ impl Literal {
     }
   }
 
+  pub fn to_u64(&self) -> Result<u64, String> {
+    match self {
+      Literal::U8(v) => Ok((*v) as u64),
+      Literal::U16(v) => Ok((*v) as u64),
+      Literal::U32(v) => Ok((*v) as u64),
+      Literal::U64(v) => Ok(*v),
+      _ => Err(format!("Datatype {:?} can't be cast to i64!", &self))
+    }
+  }
+
   pub fn to_i16(&self) -> Result<i16, String> {
     match self {
       Literal::U8(v) => Ok((*v) as i16),
@@ -459,6 +469,7 @@ fn parse_literal<'a, E>(input: &'a str) -> IResult<&'a str, Literal, E>
     parse_string_single_quoted,
     parse_float(),
     value(Literal::F64(2.0 * std::f64::consts::PI/*std::f64::consts::TAU*/), tag_no_case("2pi")),
+    // parse_u32(),
     parse_uint(),
     parse_int(),
     value(Literal::F64(std::f64::consts::PI), tag_no_case("pi")),
@@ -732,8 +743,8 @@ fn in_single_quotes<'a, E: ParseError<&'a str>>(buf: &'a str) -> IResult<&str, C
   }
 }
 
-
-/// Parse an unsigned integer.
+/*
+/// Parse an unsigned integer. Returns a I64.
 /// The following notations are accepted:
 /// * `0b0000_0101_0101_1111`
 /// * `0o0_2_6_7_9_8`
@@ -800,9 +811,81 @@ fn parse_uint<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
     }),
     value(Literal::U64(0), char('0'))
   ))
+}*/
+
+/// Parse an unsigned integer.Returns either a u32 or a u64.
+/// The following notations are accepted:
+/// * `0b0000_0101_0101_1111`
+/// * `0o0_2_6_7_9_8`
+/// * `0x000F_7A3B_DEF1`
+/// * `4_658_125_121`
+fn parse_uint<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
+  where
+    I: Clone
+    + Offset
+    + AsBytes
+    + InputIter
+    + InputLength
+    + InputTake
+    + InputTakeAtPosition
+    + Slice<RangeFrom<usize>>
+    + Slice<RangeTo<usize>>
+    + Compare<&'static str>,
+    <I as InputIter>::Item: AsChar + Copy,
+    <I as InputTakeAtPosition>::Item: AsChar + Copy,
+    E: ParseError<I>,
+{
+  // map(tag_no_case("null"), |_| Literal::Null)
+  /*map(
+    alt((
+      recognize(pair(tag_no_case("0b"), bin_digit1)),
+      recognize(pair(tag_no_case("0x"), oct_digit_1)),
+      recognize(pair(tag_no_case("0o"), hex_digit_1)),
+      recognize(pair(single_digit_but_0(), dec_digit_1))
+    )),
+    |s: I| {
+      println!("Input: {}", str::from_utf8(s.as_bytes()).unwrap());
+      str::from_utf8(s.as_bytes()).unwrap()
+        .parse::<u64>()
+        .map(|v| Literal::U64(v))
+    }
+  )*/
+  alt((
+    preceded(
+      tag_no_case("0b"),
+      map_res(bin_digit1, |s: I| {
+        let s = str::from_utf8(s.as_bytes()).unwrap().replace("_", "");
+        u32::from_str_radix(&s, 2).map(Literal::U32)
+          .or(u64::from_str_radix(&s, 2).map(Literal::U64))
+      })
+    ),
+    preceded(
+      tag_no_case("0o"),
+      map_res(oct_digit_1, |s: I| {
+        let s = str::from_utf8(s.as_bytes()).unwrap().replace("_", "");
+        u32::from_str_radix(&s, 8).map(Literal::U32)
+          .or(u64::from_str_radix(&s, 8).map(Literal::U64))
+      })
+    ),
+    preceded(
+      tag_no_case("0x"),
+      map_res(hex_digit_1, |s: I| {
+        let s = str::from_utf8(s.as_bytes()).unwrap().replace("_", "");
+        u32::from_str_radix(&s, 16).map(Literal::U32)
+          .or(u64::from_str_radix(&s, 16).map(Literal::U64))
+      })
+    ),
+    map_res(recognize(pair(single_digit_but_0(), opt(dec_digit_1))), |s: I| {
+      let s = str::from_utf8(s.as_bytes()).unwrap()
+        .replace("_", "");
+      s.parse::<u32>().map(Literal::U32)
+        .or(s.parse::<u64>().map(Literal::U64))
+    }),
+    value(Literal::U32(0), char('0'))
+  ))
 }
 
-/// Parse an unsigned integer.
+/// Parse a signed integer. Returns either a i32 or a i64.
 /// The following notations are accepted:
 /// * `0b0000_0101_0101_1111`
 /// * `0o0_2_6_7_9_8`
@@ -827,19 +910,23 @@ fn parse_int<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
   map(
     tuple((opt(tag("-")), parse_uint())),
     |(sign, uint)| {
-      // uint.map(|uint|
-        if let Literal::U64(v) = uint {
-          Literal::I64(
-            if sign.is_some() {
-              -(v as i64)
-            } else {
-              v as i64
-            }
-          )
-        } else {
-          unreachable!()
-        }
-      // )
+      match uint {
+        Literal::U32(v) => Literal::I32(
+          if sign.is_some() {
+          -(v as i32)
+          } else {
+          v as i32
+          }
+        ),
+        Literal::U64(v) => Literal::I64(
+          if sign.is_some() {
+            -(v as i64)
+          } else {
+            v as i64
+          }
+        ),
+        _ => unreachable!()
+      }
   })
 }
 
@@ -1009,6 +1096,59 @@ fn parse_dec_float<I, E>() -> impl Fn(I) -> IResult<I,  Literal, E>
   )
 }
 
+/*fn parse_dec_float_v2<I, E>() -> impl Fn(I) -> IResult<I,  Literal, E>
+  where
+    I: Clone
+    + Offset
+    + AsBytes
+    + InputIter
+    + InputLength
+    + InputTake
+    + InputTakeAtPosition
+    + Slice<RangeFrom<usize>>
+    + Slice<RangeTo<usize>>
+    + Compare<&'static str>,
+    <I as InputIter>::Item: AsChar + Copy,
+    <I as InputTakeAtPosition>::Item: AsChar + Copy,
+    E: ParseError<I>,
+{
+  map_res(
+    recognize(
+      tuple((
+        opt(alt((char('+'), char('-')))),
+        alt((
+          recognize(pair(single_digit_but_0(), dec_digit_0)),
+          recognize(char('0'))
+        )),
+        char('.'),
+        dec_digit_1,
+      ))
+    ),
+    |s: I| {
+      let s = str::from_utf8(s.as_bytes()).unwrap().replace("_", "");
+      let l64 = s.parse::<f64>().map(Literal::F64)?;
+      let v64 = l64.to_f64().unwrap();
+      let v32 = v64 as f32;
+      // Large or small relative error?
+      if dbg!(((v64 - (v32 as f64)) / v64).abs()) < 1e-12 { // f32 ~6-8 significant digit / f64 ~15-17 significant digit
+        s.parse::<f32>().map(Literal::F32)
+      } else {
+        Ok(l64)
+      }
+      /*let l32 = s.parse::<f32>().map(Literal::F32)?;
+      // TODO: find a better way to determine if we need a f64!
+      // e.g. we should remove the final 0 (they are not printed by format!!
+      // so if you let final 0, you will probably retrieve a f64 instead of a f32
+      if format!("{}", l32.to_f32().unwrap()).len() >= s.len() {
+        Ok(l32)
+      } else {
+        s.parse::<f64>().map(Literal::F64)
+      }*/
+    }
+  )
+}*/
+
+
 // sci_float: [+-]?[0-9].[0-9]+[eE][+-]?[0-9]+
 // To be tested first (not to be limited to dec_float)
 fn parse_sci_float<I, E>() -> impl Fn(I) -> IResult<I,  Literal, E>
@@ -1078,6 +1218,15 @@ mod tests {
   use super::*;
   use nom::error::VerboseError;
 
+  /*#[test]
+  fn test_parse_dec_float_v2() {
+    let a = 3.256478_f32;
+    let b = 3.256478_f64;
+    print!("a: {}; b: {}; diff: {}", a, b, (b - a as f64) / b);
+    assert_eq!(parse_dec_float_v2::<_, VerboseError<_>>()(r#"3.256478"#), Ok(("", Literal::F32(3.256478))));
+    assert_eq!(parse_dec_float_v2::<_, VerboseError<_>>()(r#"3.2564782222"#), Ok(("", Literal::F64(3.2564782222))));
+  }*/
+
   #[test]
   fn test_literals_1b1() {
     // Null
@@ -1107,25 +1256,33 @@ mod tests {
     assert_eq!(parse_char::<_, VerboseError<_>>()(r#"'é'"#), Ok(("", Literal::Char('é'))));
     assert_eq!(parse_char::<_, VerboseError<_>>()(r#"'💗'"#), Ok(("", Literal::Char('💗'))));
     // Uint
-    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"0b0011_1111"#), Ok(("", Literal::U64(63))));
-    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"0o00_77"#), Ok(("", Literal::U64(63))));
-    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"0x00_3F"#), Ok(("", Literal::U64(63))));
-    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"63"#), Ok(("", Literal::U64(63))));
-    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"0"#), Ok(("", Literal::U64(0))));
-    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"063"#), Ok(("63", Literal::U64(0))));
+    // - 21
+    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"0b0011_1111"#), Ok(("", Literal::U32(63))));
+    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"0o00_77"#), Ok(("", Literal::U32(63))));
+    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"0x00_3F"#), Ok(("", Literal::U32(63))));
+    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"63"#), Ok(("", Literal::U32(63))));
+    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"0"#), Ok(("", Literal::U32(0))));
+    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"063"#), Ok(("63", Literal::U32(0))));
+    // - 64
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"0xF_FFFF_FFFF"#), Ok(("", Literal::U64(0x0000_0000F_FFFF_FFFF))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"5_000_000_000"#), Ok(("", Literal::U64(5_000_000_000))));
     // Int
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"0b0011_1111"#), Ok(("", Literal::I64(63))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"0o00_77"#), Ok(("", Literal::I64(63))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"0x00_3F"#), Ok(("", Literal::I64(63))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"63"#), Ok(("", Literal::I64(63))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"0"#), Ok(("", Literal::I64(0))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"063"#), Ok(("63", Literal::I64(0))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-0b0011_1111"#), Ok(("", Literal::I64(-63))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-0o00_77"#), Ok(("", Literal::I64(-63))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-0x00_3F"#), Ok(("", Literal::I64(-63))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-63"#), Ok(("", Literal::I64(-63))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-0"#), Ok(("", Literal::I64(0))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-063"#), Ok(("63", Literal::I64(0))));
+    // - 32
+    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"0b0011_1111"#), Ok(("", Literal::I32(63))));
+    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"0o00_77"#), Ok(("", Literal::I32(63))));
+    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"0x00_3F"#), Ok(("", Literal::I32(63))));
+    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"63"#), Ok(("", Literal::I32(63))));
+    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"0"#), Ok(("", Literal::I32(0))));
+    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"063"#), Ok(("63", Literal::I32(0))));
+    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-0b0011_1111"#), Ok(("", Literal::I32(-63))));
+    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-0o00_77"#), Ok(("", Literal::I32(-63))));
+    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-0x00_3F"#), Ok(("", Literal::I32(-63))));
+    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-63"#), Ok(("", Literal::I32(-63))));
+    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-0"#), Ok(("", Literal::I32(0))));
+    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-063"#), Ok(("63", Literal::I32(0))));
+    // - 64
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0xF_FFFF_FFFF"#), Ok(("", Literal::I64(-0x0000_0000F_FFFF_FFFF))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"-5_000_000_000"#), Ok(("", Literal::I64(-5_000_000_000))));
     // Float
     // -scientific floats
     assert_eq!(parse_sci_float::<_, VerboseError<_>>()(r#"-0.123_45e+05"#), Ok(("", Literal::F64(-12345.0))));
@@ -1176,25 +1333,31 @@ mod tests {
     assert_eq!(parse_literal::<VerboseError<_>>(r#"'é'"#), Ok(("", Literal::Char('é'))));
     assert_eq!(parse_literal::<VerboseError<_>>(r#"'💗'"#), Ok(("", Literal::Char('💗'))));
     // Uint
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0b0011_1111"#), Ok(("", Literal::U64(63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0o00_77"#), Ok(("", Literal::U64(63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0x00_3F"#), Ok(("", Literal::U64(63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"63"#), Ok(("", Literal::U64(63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0"#), Ok(("", Literal::U64(0))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"063"#), Ok(("63", Literal::U64(0))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"0b0011_1111"#), Ok(("", Literal::U32(63))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"0o00_77"#), Ok(("", Literal::U32(63))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"0x00_3F"#), Ok(("", Literal::U32(63))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"63"#), Ok(("", Literal::U32(63))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"0"#), Ok(("", Literal::U32(0))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"063"#), Ok(("63", Literal::U32(0))));
     // Int
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0b0011_1111"#), Ok(("", Literal::U64(63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0o00_77"#), Ok(("", Literal::U64(63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0x00_3F"#), Ok(("", Literal::U64(63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"63"#), Ok(("", Literal::U64(63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0"#), Ok(("", Literal::U64(0))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"063"#), Ok(("63", Literal::U64(0))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0b0011_1111"#), Ok(("", Literal::I64(-63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0o00_77"#), Ok(("", Literal::I64(-63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0x00_3F"#), Ok(("", Literal::I64(-63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-63"#), Ok(("", Literal::I64(-63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0"#), Ok(("", Literal::I64(0))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-063"#), Ok(("63", Literal::I64(0))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"0b0011_1111"#), Ok(("", Literal::U32(63))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"0o00_77"#), Ok(("", Literal::U32(63))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"0x00_3F"#), Ok(("", Literal::U32(63))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"63"#), Ok(("", Literal::U32(63))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"0"#), Ok(("", Literal::U32(0))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"063"#), Ok(("63", Literal::U32(0))));
+
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"0xF_FFFF_FFFF"#), Ok(("", Literal::U64(0x0000_0000F_FFFF_FFFF))));
+
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0b0011_1111"#), Ok(("", Literal::I32(-63))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0o00_77"#), Ok(("", Literal::I32(-63))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0x00_3F"#), Ok(("", Literal::I32(-63))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"-63"#), Ok(("", Literal::I32(-63))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0"#), Ok(("", Literal::I32(0))));
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"-063"#), Ok(("63", Literal::I32(0))));
+
+    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0xF_FFFF_FFFF"#), Ok(("", Literal::I64(-0x0000_0000F_FFFF_FFFF))));
+
     // Float
     // -scientific floats
     assert_eq!(parse_literal::<VerboseError<_>>(r#"-0.123_45e+05"#), Ok(("", Literal::F64(-12345.0))));

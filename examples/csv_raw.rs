@@ -225,7 +225,8 @@ fn new_col(node: &Node<DummyRow>, row: &DummyRow) -> String {
     Node::OptF32(f) => f(row).map(|r| format!("{}", r)).unwrap_or_else(|| String::from("")),
     Node::OptF64(f) => f(row).map(|r| format!("{}", r)).unwrap_or_else(|| String::from("")),
     Node::OptString(f) => f(row).unwrap_or_else(|| String::from("")),
-    
+    Node::Array2xF64(f) => todo!(),
+    Node::OptArray2xF64(f) => todo!(),
   }
 }
 

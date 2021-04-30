@@ -54,6 +54,9 @@ TODO list
     + [X] `pm_propagate(ra_deg, dec_deg, pmra_mas/yr, pmde_mas/yr, epoch_diff_yr)`, alias: `pmPropagate`
     + [ ] add `pm_propagate_with_err`
     + [ ] add `motion_propagate` and `motion_propagate_with_err`
+* [X] Add JNAME function
+* [ ] Add Time functions:
+    + [] jd2mjd, mjd2julian_epoch, mjd2gregorian_decimal_year, gregorian_calendar2mjd, ... ? 
 * [X] Add variadic functions
     + [X] add string concatenation (`str1 || str2` in SQL, here use `concat(str1, str2,)`)
     + [ ] implement `cmin`, `cmax`, `cavg` in `compiled`
@@ -120,15 +123,22 @@ Sources:
 Examples
 --------
 
-PUT HERE CODE EXAMPLE TI USE THE LIB.
-CSV FILE?
+See [this blog post](http://xion.io/post/code/rust-examples.html) to add examples in a Rust project.
+Run examples:
+```bash
+cargo +nightly run --example csv_raw
+cargo +nightly run --example csv_struct
+```
+Remark: they are also compiled by `cargo test`
 
 
 Benches
 -------
 
-`cargo test test_dummy --release -- --nocapture`
-
+```bash
+cargo +nightly test --release
+cargo test test_dummy --release -- --nocapture
+```
 
 
 License
