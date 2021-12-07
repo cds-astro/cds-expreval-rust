@@ -1,26 +1,27 @@
+
+use std::str::FromStr;
 use std::iter::{Rev, Peekable};
 use std::slice::Iter;
 use std::ops::{Div, Add, Sub, Mul, Rem, Neg};
 use std::ops::{BitAnd, BitOr, BitXor, Shl, Shr};
 
-use super::Token;
-use crate::func::{
-  Func,
-  haversine_dist_deg,
-  pm_propagate_usual_units,
-};
-use crate::var::Variable;
-use super::literal::Literal;
-use super::table::{Table, Row};
-use super::fieldtype::FieldType;
-use crate::logical_op::{UnaryLogicalOperator, LogicalOperator};
-use crate::relational_op::{RelationalOperator, UnaryRelationalOperator};
-use super::arithmetic_op::{ArithmeticOperator, UnaryArithmeticOperator, Pow};
-use std::str::FromStr;
-use crate::cast::Cast;
-use crate::var_func::VarFunc;
 use astrometry::jname::JNameFmt;
-use crate::bitwise_op::BitOperator;
+
+use super::{
+  Token,
+  var::Variable,
+  fmt::Format,
+  cast::Cast,
+  table::{Table, Row},
+  literal::Literal,
+  var_func::VarFunc,
+  fieldtype::FieldType,
+  func::{Func, haversine_dist_deg, pm_propagate_usual_units},
+  bitwise_op::BitOperator,
+  logical_op::{UnaryLogicalOperator, LogicalOperator},
+  relational_op::{RelationalOperator, UnaryRelationalOperator},
+  arithmetic_op::{ArithmeticOperator, UnaryArithmeticOperator, Pow}
+};
 
 /*
 We could try to use this see if we spare time (actually not calling a function when constant)!!
@@ -1175,12 +1176,67 @@ fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Re
             // 2x f32 or f64 args
             Func::Pow => double_real_arg_func(it, table, |f, s| f.powf(s), |f, s| f.powf(s)),
             Func::Atan2 => double_real_arg_func(it, table, |f, s| f.atan2(s), |f, s| f.atan2(s)),
+            // Format
+            Func::Format => {
+              let val = compile_recur(it, table)?;
+              if let Some(&&Token::Literal(Literal::String(fmt))) = it.peek().as_ref() {
+                // The format is the same for all rows
+                let formatter = Format::parse(&fmt).map_err(|e| e.to_string())?;
+                it.next(); // Consume the peeked token
+                match formatter {
+                  Format::IntFormat(int_fmt) => 
+                    match val {
+                      Node::U8(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
+                      Node::U16(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
+                      Node::U32(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
+                      Node::U64(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
+                      Node::I8(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
+                      Node::I16(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
+                      Node::I32(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
+                      Node::I64(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
+                      _ => Err(String::from("IntFormat available only with type U8-64 or I8-64"))
+                    }
+                }
+              } else {
+                Err(String::from("The fmt method argument 1/2 must be a constant like '%+010d'."))
+              }
+            },
+            Func::FormatOpt => {
+              let val = compile_recur(it, table)?;
+              let null_value = if let Some(&&Token::Literal(Literal::String(null_placeholder))) = it.peek().as_ref() {
+                it.next(); // Consume the peeked token
+                Ok(null_placeholder.clone())
+              } else {
+                Err(String::from("The fmt_opt method argument 2/3 must be a constant like '-999'."))
+              }?;
+              if let Some(&&Token::Literal(Literal::String(fmt))) = it.peek().as_ref() {
+                // The format is the same for all rows
+                let formatter = Format::parse(&fmt).map_err(|e| e.to_string())?;
+                it.next(); // Consume the peeked token
+                match formatter {
+                  Format::IntFormat(int_fmt) =>
+                    match val {
+                      Node::OptU8(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
+                      Node::OptU16(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
+                      Node::OptU32(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
+                      Node::OptU64(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
+                      Node::OptI8(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
+                      Node::OptI16(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
+                      Node::OptI32(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
+                      Node::OptI64(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
+                      _ => Err(String::from("IntFormat available only with type OptU8-64 or OptI8-64"))
+                    }
+                }
+              } else {
+                Err(String::from("The fmt_opt method argument 1/3 must be a constant like '%+010d'."))
+              }
+            },
             // Astrometric functions
             Func::JName => {
               let de_deg = compile_recur(it, table)?.into_f64()?;
               let ra_deg = compile_recur(it, table)?.into_f64()?;
               if let Some(&&Token::Literal(Literal::String(fmt))) = it.peek().as_ref() {
-                // The format is the sae for all rows
+                // The format is the same for all rows
                 let jnfmt = JNameFmt::from_str(fmt).map_err(|e| e.to_string())?;
                 it.next(); // Consume the peeked token
                 match (ra_deg, de_deg) {
@@ -1207,8 +1263,9 @@ fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Re
                   }
                 }
               } else {
+                Err(String::from("The Jname argument 1/3 must be a constant."))
                 // The format is different for each row
-                let fmt = compile_recur(it, table)?;
+                /*let fmt = compile_recur(it, table)?;
                 match (fmt, ra_deg, de_deg) {
                   (Node::String(fmt), Node::F64(ra_deg), Node::F64(de_deg)) => {
                     todo!()
@@ -1216,7 +1273,7 @@ fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Re
                   (fmt, ra_deg, de_deg) => {
                     todo!()
                   }
-                }
+                }*/
               }
             },
             Func::Haversine => {

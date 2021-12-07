@@ -16,8 +16,11 @@ use astrometry::{
   chepoch
 };
 
-use super::{Token, Operator, Stack};
-use super::literal::Literal;
+use super::{
+  Token, Operator, Stack,
+  literal::Literal,
+  fmt::Format
+};
 use std::str::FromStr;
 use std::convert::From;
 use astrometry::jname::JNameFmt;
@@ -57,6 +60,9 @@ pub enum Func {
   ParseOptI64,
   ParseOptF32,
   ParseOptF64,
+  // Format
+  Format,    // fmt('%fmt', arg)
+  FormatOpt, // fmtOpt('%fmt', 'null', arg)
   // from_bits ?
   // to_bits ?
   // Trigo
@@ -102,8 +108,8 @@ impl Func {
       |  Func::ParseOptU8 |  Func::ParseOptU16 |  Func::ParseOptU32 |  Func::ParseOptU64
       |  Func::ParseOptI8 |  Func::ParseOptI16 |  Func::ParseOptI32 |  Func::ParseOptI64
       |  Func::ParseOptF32 |  Func::ParseOptF64 => 1,
-      Func::Pow | Func::Atan2 => 2,
-      Func::JName => 3,
+      Func::Pow | Func::Atan2 | Func::Format => 2,
+      Func::JName | Func::FormatOpt => 3,
       Func::Haversine => 4, // ra1,dec1,ra2,dec2
       Func::PmPropagate => 5, // ra,dec,pmRA,pmDec,epochDiff
     }
@@ -187,6 +193,11 @@ fn parse_fn<'a, E>(input: &'a str) -> IResult<&'a str, Func, E>
         value(Func::ParseOptI64, tag_no_case("parse_opt_i64")),
         value(Func::ParseOptF32, tag_no_case("parse_opt_f32")),
         value(Func::ParseOptF64, tag_no_case("parse_opt_f64")),
+      )),
+      alt((
+        value(Func::Format, tag_no_case("fmt")),     // %0w
+        value(Func::FormatOpt, tag_no_case("fmtOpt")),
+        value(Func::FormatOpt, tag_no_case("fmt_opt")),
       )),
       alt((
         value(Func::Sin, tag_no_case("sin")),
@@ -285,6 +296,34 @@ impl<'a> Operator<'a> for Func {
       Func::Atan2 => {
         let right = stack.pop().unwrap();
         exec_float_args(&stack.pop().unwrap(), &right, |f1, f2| f1.atan2(f2), |d1, d2| d1.atan2(d2))
+      },
+      Func::Format => {
+        let val_literal = stack.pop().unwrap();
+        let format_str_literal = stack.pop().unwrap();
+        let formatter = match format_str_literal {
+          Literal::String(format_str) => Format::parse(&format_str).map_err(|e| e.to_string()),
+          _ => Err(String::from("Expected String literal at first 'Format(arg1, arg2)' argument.")),
+        }?;
+        formatter.format(val_literal).map(Literal::String)
+      },
+      Func::FormatOpt => {
+        let val_literal = stack.pop().unwrap();
+        let null_literal = stack.pop().unwrap();
+        let format_str_literal = stack.pop().unwrap();
+        match val_literal {
+          Literal::Opt(opt) =>
+            match opt {
+              None => Ok(null_literal), // We should check that this is a String...
+              Some(val_literal) => {
+                let formatter = match format_str_literal {
+                  Literal::String(format_str) => Format::parse(&format_str).map_err(|e| e.to_string()),
+                  _ => Err(String::from("Expected String literal at first 'Format(arg1, arg2)' argument.")),
+                }?;
+                formatter.format(*val_literal).map(Literal::String)
+              },
+            },
+          _ => Err(String::from("Optional String literal expected as last 'FormatOpt(arg1, arg2, arg3)' argument.")),
+        }
       },
       Func::JName => {
         let dec_deg = stack.pop().unwrap();

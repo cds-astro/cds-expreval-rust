@@ -43,6 +43,7 @@ mod logical_op;
 mod relational_op;
 mod bitwise_op;
 mod arithmetic_op;
+mod fmt;
 
 use self::literal::Literal;
 use self::var::{Variable, parse_sql_colname};

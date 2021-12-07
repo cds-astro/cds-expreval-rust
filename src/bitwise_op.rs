@@ -2,7 +2,7 @@
 use nom::{
   IResult,
   branch::alt,
-  combinator::{map, value},
+  combinator::map,
   bytes::complete::tag,
   error::ParseError,
 };

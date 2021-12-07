@@ -39,11 +39,12 @@ TODO list
 
 * [ ] Write tests, tests and tests!! (Comparing e.g. with SQLite queries)
 * [X] Add column index and column name:  `$i`, `${name}`, simple column name matching `[_a-zA-Z0-9]+` (but not matching a number)
-* [X] Add binary relational operators: `<`, '<=', `>`, `>=`, `=`, `==`, `!=`, `<>`, `EQ`, `NE`, `LT`, `LE`, `GE`, `GE`, `EQ`, `NE` (case insensitive)
+* [X] Add binary relational operators: `<`, `<=`, `>`, `>=`, `=`, `==`, `!=`, `<>`, `EQ`, `NE`, `LT`, `LE`, `GE`, `GE`, `EQ`, `NE` (case insensitive)
 * [X] Add unary relational operators: `IS NULL`, `IS NOT NULL`, `LIKE` (case insensitive)
 * [X] Add logical operators: `&&`, `||` (=CONCAT in SQL :o/ ), `AND`, `OR` (case insensitive)
 * [X] Add unary logical operator: `NOT`, `!`
 * [X] Add ternary operator: `condition ? branch true : branch false`
+* [X] Add bitwise operators: `&`, `|`, `^`, `>>`, `<<`
 * [X] Add general functions (all case insensitive)
     + [X] `abs`, `ln`, `log`, `log10`, `pow`, `exp`, `sqrt`
     + [X] trigo: `cos`, `sin`, `tan`, `acos`, `asin`, `atan`, `atan2`
@@ -66,6 +67,14 @@ TODO list
     + regular types: `parseBool`, `parse_bool`, `parseU8/16/32/64`, `parse_u8/16/32/64`, `parseI8/16/32/64`, `parse_i8/16/32/64`, `parseF32`, `parse_f32`, `parseF64`, `parse_f64`
     + nullable types: `parseOptBool`, `parse_opt_bool`, `parseOptU8/16/32/64`, `parse_opt_u8/16/32/64`, `parseOptI8/16/32/64`, `parse_opt_i8/16/32/64`, `parseOptF32`, `parse_opt_f32`, `parseOptF64`, `parse_opt_f64`
 * [ ] Add format to transform numerical types into String (cast works, but the purpose is e.g. to allow for fixed precision in floats, ...)
+    + [X] `fmt("%+010d", qty)` for `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`
+        - [X] `%+0wd` for decimal notation (optional sign flag, 0 padding flag and width)
+        - [X] `%wb` for binary notation  `0bxxx` (optional width)
+        - [X] `%wo` for octal notation `0oxxx`(optional width)
+        - [X] `%wx` for lower case hexadecimal notation `0xxxxx`(optional width)
+        - [X] `%wX` for upper case hexadecimal notation `oxXXXX` (optional width)
+    + [X] `fmt_opt("%+010d", "null", qty)` for `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`
+      - same as `fmt("%+010d", opt_qty)` but <ith the `null` plceholder for `None` values 
     + `fmt_b("%true/false", qty)` for `bool`, returns either a `String` or an `Option<String>`: for regular `true` or `false` output, you can simply cast as String 
     + `fmt_i("%+0width", qty)` for `i8`, `i16`, `i32`, returns either a `String` or an `Option<String>`
     + `fmt_f("%+0width.prec", qty)` for `f32` or `f64`, returns either a `String` or an `Option<String>`
@@ -73,7 +82,6 @@ TODO list
     + `fmt_g("%+width.prec", qty)` for `f32` or `f64`, returns either a `String` or an `Option<String>`
     + `fmt_opt_s("null", qty)` for `Option<String>`, returns either a `String` or an `Option<String>`
 * [X] Add cast operations
-* [ ] Add bitwise operators on integer types
 * [ ] Improve errors! (Make a real error type instead of returning a String)
 * [ ] Uses procedural macros to automatically implement "Row" from a struct and "Table". 
     + See [dtolnay proc-macro-workshop](https://github.com/dtolnay/proc-macro-workshop)?
@@ -245,6 +253,8 @@ Plugins, using `libloading`
 Other related projects in Rust
 ------------------------------
 
+* Check https://roapi.github.io/docs/
+* [ogma](https://github.com/kdr-aus/ogma)
 * [fasteval](https://github.com/likebike/fasteval)
 * [evcxr](https://github.com/google/evcxr/) compile and load results?
 * [eval](https://github.com/fengcen/eval): abandoned, continued in `evalexpr`
