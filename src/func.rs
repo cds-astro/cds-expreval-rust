@@ -195,9 +195,9 @@ fn parse_fn<'a, E>(input: &'a str) -> IResult<&'a str, Func, E>
         value(Func::ParseOptF64, tag_no_case("parse_opt_f64")),
       )),
       alt((
-        value(Func::Format, tag_no_case("fmt")),     // %0w
         value(Func::FormatOpt, tag_no_case("fmtOpt")),
         value(Func::FormatOpt, tag_no_case("fmt_opt")),
+        value(Func::Format, tag_no_case("fmt")),     // %0w
       )),
       alt((
         value(Func::Sin, tag_no_case("sin")),
