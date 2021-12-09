@@ -394,7 +394,7 @@ impl<'a> ShuntingYard<'a> {
             let n_args = n_coma + 1; // WARNING: does not handle func with 0 params
             self.pop_fn();
             let mut token = Token::VarFunc(func.with_n_args(n_args as u16));
-            eprintln!("STACK: {:?}", self.branch);
+            // eprintln!("STACK: {:?}", self.branch);
             if !token.try_eval_literal(&mut self.branch, "tilt_until")? {
               self.branch.push(token);
             }
