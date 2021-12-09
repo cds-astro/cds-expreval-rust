@@ -41,7 +41,7 @@ fn parse_fn<'a, E>(input: &'a str) -> IResult<&'a str, VarFunc, E>
       value(VarFunc::CMin, tag_no_case("cmin")),
       value(VarFunc::CMax, tag_no_case("cmax")),
       value(VarFunc::CAvg, tag_no_case("cavg")),
-      value(VarFunc::CAvg, tag_no_case("concat")),
+      value(VarFunc::Concat, tag_no_case("concat")),
       // value(Func::Exp, tag_no_case("concat")),
     )),
     pair(space0, peek(char('('))) // do not consume the '('
