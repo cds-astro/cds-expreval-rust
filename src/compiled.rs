@@ -1400,7 +1400,7 @@ fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Re
                 .collect::<Result<Vec<Node<T::RowType>>, String>>()?;
               Ok(
                 Node::String(Box::new(
-                  move |row| v.iter().fold(
+                  move |row| v.iter().rev().fold(
                     String::new(), 
                     |mut acc, n| { //  Node::String ...
                       match n {
