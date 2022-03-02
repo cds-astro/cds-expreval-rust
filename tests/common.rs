@@ -261,8 +261,14 @@ impl TestTable {
     }
   }
 
-  pub fn multi() {
-
+  // Get types from first row, then only store the second
+  pub fn singe_with_types(names: Vec<String>, row_4_type: Vec<Literal>, row: Vec<Literal>) -> Self {
+    assert_eq!(names.len(), row.len());
+    TestTable {
+      names,
+      types: row_4_type.iter().map(|l| l.get_type()).collect(),
+      rows: vec![TestRow(row)]
+    }
   }
 }
 

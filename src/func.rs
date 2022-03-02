@@ -13,7 +13,9 @@ use nom::character::complete::{char, space0};
 
 use astrometry::{
   qty::{coo::Coo, pm::PM, epoch::EpochDiff},
-  chepoch
+  chepoch,
+  jname::JNameFmt,
+  time::{jd2mjd, mjd2jd, julian_epoch2mjd, mjd2julian_epoch}
 };
 
 use super::{
@@ -23,7 +25,6 @@ use super::{
 };
 use std::str::FromStr;
 use std::convert::From;
-use astrometry::jname::JNameFmt;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Func {
@@ -74,14 +75,17 @@ pub enum Func {
   Atan,
   Atan2,
   // Astro dedicated?
-  // - vincency
   JName,       // ("format", ra, dec): 1st argument must be a constant (for compiled version)
+  // - time related
   // mjd2gregorian_year
   // gregorian_year2mjd
-  // mjd2julian_epoch
-  // julian_epoch2mjd
-  // jd2mjd
-  // mjd2jd
+  // GregorianCalendar2Mjd
+  Mjd2JulianEpoch,
+  JulianEpoch2Mjd,
+  Jd2Mjd,
+  Mjd2Jd,
+  // - astrometry
+  // Vincency, ?
   Haversine,   // (ra1, dec1, ra2, dec2)
   PmPropagate, // (ra,dec,pmRA,pmDec,epochDiff)
   // PmPropageWithErr,
@@ -101,13 +105,14 @@ impl Func {
       | Func::ToRadians | Func::ToDegrees
       | Func::Sin | Func::Cos | Func::Tan | Func::Asin | Func::Acos | Func::Atan
       | Func::ParseBool
-      |  Func::ParseU8 |  Func::ParseU16 |  Func::ParseU32 |  Func::ParseU64
-      |  Func::ParseI8 |  Func::ParseI16 |  Func::ParseI32 |  Func::ParseI64
-      |  Func::ParseF32 |  Func::ParseF64
+      |  Func::ParseU8 | Func::ParseU16 | Func::ParseU32 | Func::ParseU64
+      |  Func::ParseI8 | Func::ParseI16 | Func::ParseI32 | Func::ParseI64
+      |  Func::ParseF32 | Func::ParseF64
       | Func::ParseOptBool
-      |  Func::ParseOptU8 |  Func::ParseOptU16 |  Func::ParseOptU32 |  Func::ParseOptU64
-      |  Func::ParseOptI8 |  Func::ParseOptI16 |  Func::ParseOptI32 |  Func::ParseOptI64
-      |  Func::ParseOptF32 |  Func::ParseOptF64 => 1,
+      |  Func::ParseOptU8 | Func::ParseOptU16 | Func::ParseOptU32 | Func::ParseOptU64
+      |  Func::ParseOptI8 | Func::ParseOptI16 | Func::ParseOptI32 | Func::ParseOptI64
+      |  Func::ParseOptF32 | Func::ParseOptF64
+      | Func::Mjd2JulianEpoch | Func::JulianEpoch2Mjd | Func::Jd2Mjd | Func::Mjd2Jd => 1,
       Func::Pow | Func::Atan2 | Func::Format => 2,
       Func::JName | Func::FormatOpt => 3,
       Func::Haversine => 4, // ra1,dec1,ra2,dec2
@@ -218,6 +223,14 @@ fn parse_fn<'a, E>(input: &'a str) -> IResult<&'a str, Func, E>
         value(Func::Haversine, tag_no_case("haversine")),
         value(Func::PmPropagate, tag_no_case("pmpropagate")),
         value(Func::PmPropagate, tag_no_case("pm_propagate")),
+      )),
+      alt((
+        value(Func::Jd2Mjd, tag_no_case("jd2mjd")),
+        value(Func::Mjd2Jd, tag_no_case("mjd2jd")),
+        value(Func::Mjd2JulianEpoch, tag_no_case("mjd2julian_epoch")),
+        value(Func::Mjd2JulianEpoch, tag_no_case("mjd2julianepoch")),
+        value(Func::Mjd2JulianEpoch, tag_no_case("julian_epoch2mjd")),
+        value(Func::Mjd2JulianEpoch, tag_no_case("julianepoch2mjd")),
       ))
     )),
     pair(space0, peek(char('('))) // do not consume the '('
@@ -317,12 +330,21 @@ impl<'a> Operator<'a> for Func {
               Some(val_literal) => {
                 let formatter = match format_str_literal {
                   Literal::String(format_str) => Format::parse(&format_str).map_err(|e| e.to_string()),
-                  _ => Err(String::from("Expected String literal at first 'Format(arg1, arg2)' argument.")),
+                  _ => Err(String::from("Expected String literal at first 'FormatOpt(arg1, arg2, arg3)' argument.")),
                 }?;
                 formatter.format(*val_literal).map(Literal::String)
               },
             },
-          _ => Err(String::from("Optional String literal expected as last 'FormatOpt(arg1, arg2, arg3)' argument.")),
+          Literal::Null => Ok(null_literal), // For debug purpose only (since when evaluating we know if null or not...
+          _ => {
+            // For debug purpose only (since when evaluating we know if null or not...
+            let formatter = match format_str_literal {
+              Literal::String(format_str) => Format::parse(&format_str).map_err(|e| e.to_string()),
+              _ => Err(String::from("Expected String literal at first 'FormatOpt(arg1, arg2, arg3)' argument.")),
+            }?;
+            formatter.format(val_literal).map(Literal::String)
+          }
+          // _ => Err(String::from("Optional String literal expected as last 'FormatOpt(arg1, arg2, arg3)' argument.")),
         }
       },
       Func::JName => {
@@ -331,6 +353,10 @@ impl<'a> Operator<'a> for Func {
         let fmt = stack.pop().unwrap();
         jname(&fmt, &ra_deg, &dec_deg)
       },
+      Func::Jd2Mjd => exec_1arg_f64(&stack.pop().unwrap(), jd2mjd),
+      Func::Mjd2Jd => exec_1arg_f64(&stack.pop().unwrap(), mjd2jd),
+      Func::Mjd2JulianEpoch => exec_1arg_f64(&stack.pop().unwrap(), mjd2julian_epoch),
+      Func::JulianEpoch2Mjd => exec_1arg_f64(&stack.pop().unwrap(), julian_epoch2mjd),
       Func::Haversine => {
         let dec2_rad = stack.pop().unwrap();
         let ra2_rad = stack.pop().unwrap();
@@ -400,6 +426,10 @@ impl<'a> Operator<'a> for Func {
             Func::ParseOptI64 => exec_parse_opt_arg::<i64>(literal),
             Func::ParseOptF32 => exec_parse_opt_arg::<f32>(literal),
             Func::ParseOptF64 => exec_parse_opt_arg::<f64>(literal),
+            Func::Jd2Mjd => exec_1arg_f64(literal, jd2mjd),
+            Func::Mjd2Jd => exec_1arg_f64(literal, mjd2jd),
+            Func::Mjd2JulianEpoch => exec_1arg_f64(literal, mjd2julian_epoch),
+            Func::JulianEpoch2Mjd => exec_1arg_f64(literal, julian_epoch2mjd),
             _ => unreachable!()
           }?;
           stack.pop();
@@ -417,6 +447,13 @@ impl<'a> Operator<'a> for Func {
           let res_literal = match &self {
             Func::Pow => exec_float_args(&l_literal, &r_literal, |f1, f2| f1.powf(f2), |d1, d2| d1.powf(d2)),
             Func::Atan2 => exec_float_args(&l_literal, &r_literal, |f1, f2| f1.atan2(f2), |d1, d2| d1.atan2(d2)),
+            Func::Format => {
+              let formatter = match l_literal {
+                Literal::String(format_str) => Format::parse(&format_str).map_err(|e| e.to_string()),
+                _ => Err(String::from("Expected String literal at first 'Format(arg1, arg2)' argument.")),
+              }?;
+              formatter.format(r_literal).map(Literal::String)
+            },
             _ => unreachable!()
           }?;
           stack.pop();
@@ -435,6 +472,32 @@ impl<'a> Operator<'a> for Func {
         if let (Token::Literal(l1), Token::Literal(l2), Token::Literal(l3)) = (t1, t2, t3) {
           let res_literal = match &self {
             Func::JName => jname(&l1, &l2, &l3),
+            Func::FormatOpt => {
+              let val_literal = l3;
+              let null_literal = l2;
+              let format_str_literal = l1;
+              match val_literal {
+                Literal::Null => Ok(null_literal),
+                Literal::Opt(opt) =>
+                  match opt {
+                    None => Ok(null_literal), // We should check that this is a String...
+                    Some(val_literal) => {
+                      let formatter = match format_str_literal {
+                        Literal::String(format_str) => Format::parse(&format_str).map_err(|e| e.to_string()),
+                        _ => Err(String::from("Expected String literal at first 'FormatOpt(arg1, arg2, arg3)' argument.")),
+                      }?;
+                      formatter.format(*val_literal).map(Literal::String)
+                    },
+                  },
+                _ => {
+                  let formatter = match format_str_literal {
+                    Literal::String(format_str) => Format::parse(&format_str).map_err(|e| e.to_string()),
+                    _ => Err(String::from("Expected String literal at first 'FormatOpt(arg1, arg2, arg3)' argument.")),
+                  }?;
+                  formatter.format(val_literal).map(Literal::String)
+                }
+              }
+            },
             _ => unreachable!()
           }?;
           stack.popn(3);
@@ -559,6 +622,22 @@ fn exec_float_args<F, D>(left: &Literal, right: &Literal, f:  F, d: D) -> Result
     (Literal::F32(l), _) => Ok(Literal::F32(f(*l, to_f32(right)?))),
     (_, Literal::F32(r)) => Ok(Literal::F32(f(to_f32(left)?, *r))),
     (_, _) => Ok(Literal::F64(d(to_f64(left)?, to_f64(right)?))),
+  }
+}
+
+fn exec_1arg_f64<D>(arg: &Literal, d: D) -> Result<Literal, String>
+  where
+    D: Fn(f64) -> f64,
+{
+  match arg {
+    Literal::F32(v) => Ok(Literal::F64(d(*v as f64))),
+    Literal::F64(v) => Ok(Literal::F64(d(*v))),
+    Literal::Opt(opt) =>
+      match opt {
+        None => Ok(Literal::Opt(None)),
+        Some(l) => exec_1arg_f64(l, d),
+      }
+    _ => Ok(Literal::F64(d(to_f64(arg)?))),
   }
 }
 

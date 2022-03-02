@@ -56,8 +56,9 @@ TODO list
     + [ ] add `pm_propagate_with_err`
     + [ ] add `motion_propagate` and `motion_propagate_with_err`
 * [X] Add JNAME function
-* [ ] Add Time functions:
-    + [] jd2mjd, mjd2julian_epoch, mjd2gregorian_decimal_year, gregorian_calendar2mjd, ... ? 
+* [X] Add Time functions:
+    + [X] `mjd2jd`, `jd2mjd`, `mjd2julian_epoch`, `julian_epoch2mjd`
+    + [ ] ? mjd2gregorian\_decimal\_year, gregorian\_calendar2mjd, ...  
 * [X] Add variadic functions
     + [X] add string concatenation (`str1 || str2` in SQL, here use `concat(str1, str2,)`)
     + [ ] implement `cmin`, `cmax`, `cavg` in `compiled`
@@ -73,8 +74,9 @@ TODO list
         - [X] `%wo` for octal notation `0oxxx`(optional width)
         - [X] `%wx` for lower case hexadecimal notation `0xxxxx`(optional width)
         - [X] `%wX` for upper case hexadecimal notation `oxXXXX` (optional width)
-    + [X] `fmt_opt("%+010d", "null", qty)` for `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`
-      - same as `fmt("%+010d", opt_qty)` but <ith the `null` plceholder for `None` values 
+    + [X] `fmt("%+10.2g", qty)` for `f32` and `f64` 
+    + [X] `fmt_opt("%+010d", "null", opt_qty)` for `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`; `f32` and `f64`
+         - same as `fmt("%+010d", qty)` but with the `null` placeholder for `None` values 
     + `fmt_b("%true/false", qty)` for `bool`, returns either a `String` or an `Option<String>`: for regular `true` or `false` output, you can simply cast as String 
     + `fmt_i("%+0width", qty)` for `i8`, `i16`, `i32`, returns either a `String` or an `Option<String>`
     + `fmt_f("%+0width.prec", qty)` for `f32` or `f64`, returns either a `String` or an `Option<String>`

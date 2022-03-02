@@ -5,7 +5,11 @@ use std::slice::Iter;
 use std::ops::{Div, Add, Sub, Mul, Rem, Neg};
 use std::ops::{BitAnd, BitOr, BitXor, Shl, Shr};
 
-use astrometry::jname::JNameFmt;
+use astrometry::{
+  jname::JNameFmt,
+  time::{jd2mjd, mjd2jd, julian_epoch2mjd, mjd2julian_epoch}
+};
+
 
 use super::{
   Token,
@@ -1046,6 +1050,41 @@ fn double_real_arg_func<T: Table, F, D>(
   }
 }
 
+fn single_1arg_f64_func<T: Table, D>(
+  it: &mut Peekable<Rev<Iter<Token>>>,
+  table: &T,
+  funcd: D
+) -> Result<Node<T::RowType>, String>
+  where
+    D: 'static + Fn(f64) -> f64  + Sync + Send,
+{
+  let elem = compile_recur(it, table)?;
+  match elem {
+    Node::U8(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row) as f64)))),
+    Node::U16(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row) as f64)))),
+    Node::U32(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row) as f64)))),
+    Node::U64(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row) as f64)))),
+    Node::I8(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row) as f64)))),
+    Node::I16(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row) as f64)))),
+    Node::I32(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row) as f64)))),
+    Node::I64(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row) as f64)))),
+    Node::F32(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row) as f64)))),
+    Node::F64(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row))))),
+    Node::OptU8(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
+    Node::OptU16(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
+    Node::OptU32(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
+    Node::OptU64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
+    Node::OptI8(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
+    Node::OptI16(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
+    Node::OptI32(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
+    Node::OptI64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
+    Node::OptF32(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
+    Node::OptF64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r))))),
+    _ => Err(String::from("Incompatible arg for func")),
+  }
+}
+
+
 fn parse_func<T, O>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Result<Node<T::RowType>, String>
   where
     T: Table,
@@ -1195,7 +1234,13 @@ fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Re
                       Node::I32(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
                       Node::I64(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
                       _ => Err(String::from("IntFormat available only with type U8-64 or I8-64"))
-                    }
+                    },
+                  Format::FloatFormat(float_fmt) =>
+                    match val {
+                      Node::F32(val) => Ok(Node::String(Box::new(move |row| float_fmt.format(val(row))))),
+                      Node::F64(val) => Ok(Node::String(Box::new(move |row| float_fmt.format(val(row))))),
+                      _ => Err(String::from("FloatFormat available only with type F32 or F64"))
+                    },
                 }
               } else {
                 Err(String::from("The fmt method argument 1/2 must be a constant like '%+010d'."))
@@ -1225,7 +1270,13 @@ fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Re
                       Node::OptI32(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
                       Node::OptI64(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
                       _ => Err(String::from("IntFormat available only with type OptU8-64 or OptI8-64"))
-                    }
+                    },
+                  Format::FloatFormat(float_fmt) =>
+                    match val {
+                      Node::OptF32(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| float_fmt.format(v))))),
+                      Node::OptF64(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| float_fmt.format(v))))),
+                      _ => Err(String::from("FloatFormat available only with type OptF32 or OptF64"))
+                    },
                 }
               } else {
                 Err(String::from("The fmt_opt method argument 1/3 must be a constant like '%+010d'."))
@@ -1276,6 +1327,10 @@ fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Re
                 }*/
               }
             },
+            Func::Jd2Mjd => single_1arg_f64_func(it, table, jd2mjd),
+            Func::Mjd2Jd => single_1arg_f64_func(it, table, mjd2jd),
+            Func::Mjd2JulianEpoch => single_1arg_f64_func(it, table, mjd2julian_epoch),
+            Func::JulianEpoch2Mjd => single_1arg_f64_func(it, table, julian_epoch2mjd),
             Func::Haversine => {
               let de2_deg = compile_recur(it, table)?.into_f64()?;
               let ra2_deg = compile_recur(it, table)?.into_f64()?;

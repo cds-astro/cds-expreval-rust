@@ -6,17 +6,17 @@
 
 // https://docs.rs/csv/1.1.3/csv/cookbook/index.html
 
-use std::{fs, process};
+use std::process;
 use std::error::Error;
 
 use structopt::StructOpt;
-use csv::{Reader, StringRecord, StringRecordIter, StringRecordsIter};
+use csv::StringRecord;
 
 use expreval::table::{Row, Table};
 use expreval::literal::Literal;
 use expreval::fieldtype::FieldType;
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::BufReader;
 use std::path::PathBuf;
 use expreval::compile_expression;
 use expreval::compiled::Node;
@@ -37,7 +37,7 @@ impl Table for CsvFile {
     }
     panic!("Colname {} not found in {:?}", col_name, self.header);
   }
-  fn datatype(&self, col_index: u16) -> FieldType {
+  fn datatype(&self, _col_index: u16) -> FieldType {
     FieldType::Opt(Box::new(FieldType::String))
   }
 }
@@ -225,8 +225,8 @@ fn new_col(node: &Node<DummyRow>, row: &DummyRow) -> String {
     Node::OptF32(f) => f(row).map(|r| format!("{}", r)).unwrap_or_else(|| String::from("")),
     Node::OptF64(f) => f(row).map(|r| format!("{}", r)).unwrap_or_else(|| String::from("")),
     Node::OptString(f) => f(row).unwrap_or_else(|| String::from("")),
-    Node::Array2xF64(f) => todo!(),
-    Node::OptArray2xF64(f) => todo!(),
+    Node::Array2xF64(_f) => todo!(),
+    Node::OptArray2xF64(_f) => todo!(),
   }
 }
 

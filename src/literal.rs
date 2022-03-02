@@ -1,10 +1,10 @@
 use nom::{IResult, InputTake, Compare, InputLength, InputTakeAtPosition, Slice, Offset, InputIter, AsChar, AsBytes};
 use nom::branch::alt;
-use nom::combinator::{map, cut, value, recognize, opt, map_res};
+use nom::combinator::{map, cut, value, recognize, opt, map_res, peek, not};
 use nom::bytes::complete::{tag_no_case, tag, take};
 use nom::error::{ParseError, context, ErrorKind};
 use nom::sequence::{preceded, terminated, pair, tuple};
-use nom::character::complete::char;
+use nom::character::complete::{alpha1, char};
 use nom::lib::std::ops::{RangeFrom, RangeTo};
 
 use std::str;
@@ -472,9 +472,13 @@ fn parse_literal<'a, E>(input: &'a str) -> IResult<&'a str, Literal, E>
     // parse_u32(),
     parse_uint(),
     parse_int(),
-    value(Literal::F64(std::f64::consts::PI), tag_no_case("pi")),
-    value(Literal::F64(2.0 * std::f64::consts::PI/*std::f64::consts::TAU*/), tag_no_case("tau")),
-    value(Literal::F64(std::f64::consts::E), tag_no_case("e")),
+    // tag_no_case("pi"),
+    // value(Literal::F64(std::f64::consts::PI), tag_no_case("pi")),
+    // value(Literal::F64(std::f64::consts::E), tag_no_case("e")),
+    //     value(Literal::F64(2.0 * std::f64::consts::PI), tag_no_case("tau")),
+    value(Literal::F64(std::f64::consts::PI), pair(tag_no_case("pi"), peek(not(alt((alpha1, tag("_"))))))),
+    value(Literal::F64(2.0 * std::f64::consts::PI), pair(tag_no_case("tau"), peek(not(alt((alpha1, tag("_"))))))),
+    value(Literal::F64(std::f64::consts::E), pair(tag_no_case("e"), peek(not(alt((alpha1, tag("_"))))))),
     value(Literal::F64(std::f64::consts::SQRT_2), tag_no_case("sqrt(2)")),
     value(Literal::F64(std::f64::consts::LN_2), tag_no_case("ln(2)")),
     value(Literal::F64(std::f64::consts::LN_10), tag_no_case("ln(10)")),

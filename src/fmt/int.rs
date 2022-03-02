@@ -3,10 +3,10 @@ use std::str::FromStr;
 use std::fmt::{Display, Binary, Octal, LowerHex, UpperHex};
 use std::num::ParseIntError;
 
-
 use super::{ParseError, parse_width};
 
-pub trait Int: Copy + FromStr<Err=ParseIntError> + Binary + Octal + LowerHex + UpperHex + Display {} // I could have used the crate 'num', but I do not wanted to add to many dependencies!
+// I could have used the crate 'num', but I do not wanted to add to many dependencies!
+pub trait Int: Copy + FromStr<Err=ParseIntError> + Binary + Octal + LowerHex + UpperHex + Display {}
 
 impl Int for u8 {}
 impl Int for u16 {}
@@ -93,80 +93,46 @@ impl IntFormat {
       &IntFormat::HexaUpp{ width: Some(w)} => format!("{:#0width$X}", &v, width = *w as usize),
     }
   }
-
 }
 
 
 #[cfg(test)]
 mod tests {
   use super::*;
-  use nom::error::VerboseError;
 
   #[test]
   fn test_parse() {
     assert_eq!(
       IntFormat::parse("%d").unwrap(), 
-        IntFormat::Decimal { 
-          sign: false,
-          zpad: false,
-          width: None
-        }
+      IntFormat::Decimal {  sign: false, zpad: false, width: None }
     );
     assert_eq!(
       IntFormat::parse("%+d").unwrap(),
-        IntFormat::Decimal {
-          sign: true,
-          zpad: false,
-          width: None
-        }
+      IntFormat::Decimal { sign: true, zpad: false, width: None }
     );
     assert_eq!(
       IntFormat::parse("%0d").unwrap(),
-        IntFormat::Decimal {
-          sign: false,
-          zpad: true,
-          width: None
-        }
+      IntFormat::Decimal { sign: false, zpad: true, width: None }
     );
     assert_eq!(
       IntFormat::parse("%+0d").unwrap(),
-        IntFormat::Decimal {
-          sign: true,
-          zpad: true,
-          width: None
-        }
+      IntFormat::Decimal { sign: true, zpad: true, width: None }
     );
     assert_eq!(
       IntFormat::parse("%129d").unwrap(),
-        IntFormat::Decimal {
-          sign: false,
-          zpad: false,
-          width: Some(129)
-        }
+      IntFormat::Decimal { sign: false, zpad: false, width: Some(129) }
     );
     assert_eq!(
       IntFormat::parse("%+129d").unwrap(),
-        IntFormat::Decimal {
-          sign: true,
-          zpad: false,
-          width: Some(129)
-        }
+      IntFormat::Decimal { sign: true, zpad: false, width: Some(129) }
     );
     assert_eq!(
       IntFormat::parse("%0129d").unwrap(),
-        IntFormat::Decimal {
-          sign: false,
-          zpad: true,
-          width: Some(129)
-        }
+      IntFormat::Decimal { sign: false, zpad: true, width: Some(129) }
     );
     assert_eq!(
       IntFormat::parse("%+0129d").unwrap(),
-        IntFormat::Decimal {
-          sign: true,
-          zpad: true,
-          width: Some(129)
-        }
+      IntFormat::Decimal { sign: true, zpad: true, width: Some(129) }
     );
     
     assert_eq!(IntFormat::parse("%b").unwrap(),  IntFormat::Binary{ width: None });
