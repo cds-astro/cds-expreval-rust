@@ -531,7 +531,7 @@ impl<'a> Operator<'a> for Func {
       (stack.topn(4).clone(), stack.topn(3).clone(), stack.topn(2).clone(), stack.top1().clone(), stack.top().clone()) {
         if let (Token::Literal(l1), Token::Literal(l2), Token::Literal(l3), Token::Literal(l4), Token::Literal(l5)) = (t1, t2, t3, t4, t5) {
           let res_literal = match &self {
-            Func::Haversine => pm_propagate(&l1, &l2, &l3, &l4, &l5),
+            Func::PmPropagate => pm_propagate(&l1, &l2, &l3, &l4, &l5),
             _ => unreachable!()
           }?;
           stack.popn(5);

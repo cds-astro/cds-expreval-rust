@@ -19,7 +19,9 @@ libc = "0.2"           # For C println
 lexical-core = "0.7.6" # To try to force nom, but does not seem to work
 nom = "5.1.2"
 regex = "1.3.9"
-astrometry = { path = "../rust-astrometry/" }
+#astrometry = { path = "../rust-astrometry/" }
+astrometry = { git = "https://gitlab.cds.unistra.fr/pineau/astrometry" }
+
 
 [dev-dependencies]
 serde = { version = "1.0.112", features = ["derive"] }  # For examples
