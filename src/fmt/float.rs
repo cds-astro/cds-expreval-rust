@@ -3,14 +3,70 @@ use std::str::FromStr;
 use std::fmt::{Display, LowerExp, UpperExp};
 use std::num::ParseFloatError;
 
+#[cfg(not(target_arch = "wasm32" ))]
 use libc::{c_char, size_t};
 
 use super::{ParseError, parse_width_and_prec};
 
-pub trait Float: Copy + Display +  LowerExp + UpperExp + PartialEq + PartialOrd + FromStr<Err=ParseFloatError> {}
+pub trait Float: Copy + Display +  LowerExp + UpperExp + PartialEq + PartialOrd + FromStr<Err=ParseFloatError> {
+  const PREC_MAX: usize;
+  fn from_usize(v: usize) -> Self;
+  fn lt0(self) -> bool;
+  fn eq0(self) -> bool;
+  fn abs(self) -> Self;
+  fn log10(self) -> Self;
+  fn is_he_minus3(self) -> bool;
+  fn trunc_isize(self) -> isize;
+}
 
-impl Float for f32 {}
-impl Float for f64 {}
+impl Float for f32 {
+  const PREC_MAX: usize = 8;
+  fn from_usize(v: usize) -> Self {
+    v as Self
+  }
+  fn lt0(self) -> bool {
+    self < 0.
+  }
+  fn eq0(self) -> bool {
+    self == 0.
+  }
+  fn abs(self) -> Self {
+    f32::abs(self)
+  }
+  fn log10(self) -> Self {
+    f32::log10(self)
+  }
+  fn is_he_minus3(self) -> bool {
+    self >= -3.
+  }
+  fn trunc_isize(self) -> isize {
+    f32::trunc(self) as isize  
+  }
+}
+impl Float for f64 {
+  const PREC_MAX: usize = 17;
+  fn from_usize(v: usize) -> Self {
+    v as Self
+  }
+  fn lt0(self) -> bool {
+    self < 0.
+  }
+  fn eq0(self) -> bool {
+    self == 0.
+  }
+  fn abs(self) -> Self {
+    f64::abs(self)
+  }
+  fn log10(self) -> Self {
+    f64::log10(self)
+  }
+  fn is_he_minus3(self) -> bool {
+    self >= -3.
+  }
+  fn trunc_isize(self) -> isize {
+    f64::trunc(self) as isize
+  }
+}
 
 #[derive(Eq, PartialEq, Debug)]
 pub enum FloatFormat {
@@ -139,10 +195,12 @@ impl ToString for FloatFormat {
 // Size max of a formatted string.
 // Max significant digit for f64 = 16-18, + exponent (5 chars max) + sign = 24
 // Thus 50 should be more than enough
+#[cfg(not(target_arch = "wasm32" ))]
 const OUT_STR_MAX_SIZE: size_t = 50;
 
 // For the engineer notation, see https://github.com/rust-lang/rfcs/issues/844
 // This macro is inspired by the code from https://crates.io/crates/gpoint
+#[cfg(not(target_arch = "wasm32" ))]
 macro_rules! libc_fmt {
   ($fmt_str:expr, $val:expr) => {{
       let out_str = [0u8; OUT_STR_MAX_SIZE];
@@ -289,27 +347,115 @@ impl FloatFormat {
       FloatFormat::ScientificLow{ sign: true, width: Some(width), precision: Some(precision)} =>
         format!("{:+width$.prec$e}", &v, width = *width as usize, prec = *precision as usize),
 
+      #[cfg(not(target_arch = "wasm32" ))]
       FloatFormat::EngineerLow{ sign, width: None, precision: None} =>
         libc_fmt!(format!("%{}g", if *sign { "+" } else { "" }), v),
+      #[cfg(not(target_arch = "wasm32" ))]
       FloatFormat::EngineerLow{ sign, width: Some(width), precision: None} =>
         libc_fmt!(format!("%{}{}g", if *sign { "+" } else { "" }, width), v),
+      #[cfg(not(target_arch = "wasm32" ))]
       FloatFormat::EngineerLow{ sign, width: None, precision: Some(prec)} =>
         libc_fmt!(format!("%{}.{}g", if *sign { "+" } else { "" }, prec), v),
+      #[cfg(not(target_arch = "wasm32" ))]
       FloatFormat::EngineerLow{ sign, width: Some(width), precision: Some(prec)} =>
         libc_fmt!(format!("%{}{}.{}g", if *sign { "+" } else { "" }, width, prec), v),
 
+      #[cfg(not(target_arch = "wasm32" ))]
       FloatFormat::EngineerUpp{ sign, width: None, precision: None} =>
         libc_fmt!(format!("%{}G", if *sign { "+" } else { "" }), v),
+      #[cfg(not(target_arch = "wasm32" ))]
       FloatFormat::EngineerUpp{ sign, width: Some(width), precision: None} =>
         libc_fmt!(format!("%{}{}G", if *sign { "+" } else { "" }, width), v),
+      #[cfg(not(target_arch = "wasm32" ))]
       FloatFormat::EngineerUpp{ sign, width: None, precision: Some(prec)} =>
         libc_fmt!(format!("%{}.{}G", if *sign { "+" } else { "" }, prec), v),
+      #[cfg(not(target_arch = "wasm32" ))]
       FloatFormat::EngineerUpp{ sign, width: Some(width), precision: Some(prec)} =>
         libc_fmt!(format!("%{}{}.{}G", if *sign { "+" } else { "" }, width, prec), v),
+
+      #[cfg(target_arch = "wasm32" )]
+      FloatFormat::EngineerLow{ sign, width, precision: None} =>
+        write_engineering_low(v, F::PREC_MAX, width, *sign),
+      #[cfg(target_arch = "wasm32" )]
+      FloatFormat::EngineerLow{ sign, width, precision: Some(prec)} =>
+        write_engineering_low(v, *prec as usize, width, *sign),
+      
+      #[cfg(target_arch = "wasm32" )]
+      FloatFormat::EngineerUpp{ sign, width, precision: None} =>
+        write_engineering_upp(v, F::PREC_MAX, width, *sign),
+      #[cfg(target_arch = "wasm32" )]
+      FloatFormat::EngineerUpp{ sign, width, precision: Some(prec)} =>
+        write_engineering_upp(v, *prec as usize, width, *sign),
     }
   }
 }
 
+// Taken from HadrienG here: https://github.com/HadrienG2/3photons-rust/blob/master/src/output.rs#L19
+// with modification (to work with both f32 and f64)
+// pub fn write_engineering(writer: &mut impl Write, x: f64, precision: usize) -> Result<(), Error> {
+#[cfg(target_arch = "wasm32" )]
+pub fn write_engineering_low<F: Float>(x: F, precision: usize, width: &Option<u8>, sign: bool) -> String {
+  let mut precision = precision;
+  let sig_digits = precision + 1;
+  let log_x = x.abs().log10();
+  if (log_x.is_he_minus3() && log_x <= F::from_usize(sig_digits)) || x.eq0() {
+    // Print using naive notation
+    if !x.eq0() {
+      // Since Rust's precision controls number of digits after the
+      // decimal point, we must adjust it depending on magnitude in order
+      // to operate at a constant number of significant digits.
+      precision = (precision as isize - log_x.trunc_isize()) as usize;
+      // Numbers smaller than 1 must get one extra digit since the leading
+      // zero does not count as a significant digit.
+      if log_x.lt0() {
+        precision += 1
+      }
+    }
+    if let Some(width) = width {
+      format!("{}{:width$.precision$}", if sign { "+" } else { "" }, x, width = *width as usize, precision = precision)
+    } else {
+      format!("{}{:.precision$}", if sign { "+" } else { "" }, x, precision = precision)
+    }
+  } else {
+    if let Some(width) = width {
+      format!("{}{:width$.precision$e}", if sign { "+" } else { "" }, x, width = *width as usize, precision = precision)
+    } else {
+      format!("{}{:.precision$e}", if sign { "+" } else { "" }, x, precision = precision)
+    }
+  }
+}
+
+#[cfg(target_arch = "wasm32" )]
+pub fn write_engineering_upp<F: Float>(x: F, precision: usize, width: &Option<u8>, sign: bool) -> String {
+  let mut precision = precision;
+  let sig_digits = precision + 1;
+  let log_x = x.abs().log10();
+  if (log_x.is_he_minus3() && log_x <=  F::from_usize(sig_digits)) || x.eq0()  {
+    // Print using naive notation
+    if !x.eq0()  {
+      // Since Rust's precision controls number of digits after the
+      // decimal point, we must adjust it depending on magnitude in order
+      // to operate at a constant number of significant digits.
+      precision = (precision as isize - log_x.trunc_isize()) as usize;
+      // Numbers smaller than 1 must get one extra digit since the leading
+      // zero does not count as a significant digit.
+      if log_x.lt0() {
+        precision += 1
+      }
+    }
+    if let Some(width) = width {
+      format!("{}{:width$.precision$}", if sign { "+" } else { "" }, x, width = *width as usize, precision = precision)
+    } else {
+      format!("{}{:.precision$}", if sign { "+" } else { "" }, x, precision = precision)
+    }
+  } else {
+    if let Some(width) = width {
+      format!("{}{:width$.precision$E}", if sign { "+" } else { "" }, x, width = *width as usize, precision = precision)
+    } else {
+      format!("{}{:.precision$E}", if sign { "+" } else { "" }, x, precision = precision)
+    }
+  }
+}
 
 #[cfg(test)]
 mod tests {
