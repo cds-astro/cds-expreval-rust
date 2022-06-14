@@ -3,7 +3,8 @@ use std::str::FromStr;
 use std::fmt::{Display, LowerExp, UpperExp};
 use std::num::ParseFloatError;
 
-#[cfg(not(target_arch = "wasm32" ))]
+// #[cfg(not(target_arch = "wasm32" ))]
+#[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32" )))]
 use libc::{c_char, size_t};
 
 use super::{ParseError, parse_width_and_prec};
@@ -195,25 +196,22 @@ impl ToString for FloatFormat {
 // Size max of a formatted string.
 // Max significant digit for f64 = 16-18, + exponent (5 chars max) + sign = 24
 // Thus 50 should be more than enough
-#[cfg(not(target_arch = "wasm32" ))]
+// #[cfg(not(target_arch = "wasm32" ))]
+#[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32" )))]
 const OUT_STR_MAX_SIZE: size_t = 50;
 
 // For the engineer notation, see https://github.com/rust-lang/rfcs/issues/844
 // This macro is inspired by the code from https://crates.io/crates/gpoint
-#[cfg(not(target_arch = "wasm32" ))]
+// #[cfg(not(target_arch = "wasm32" ))]
+#[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32" )))]
 macro_rules! libc_fmt {
   ($fmt_str:expr, $val:expr) => {{
       let out_str = [0u8; OUT_STR_MAX_SIZE];
       let mut fmt_str = $fmt_str.as_bytes().to_vec();
       fmt_str.push(0); // very important to end with char '\0' !
       let n_chars = unsafe {
-        /*libc::snprintf(
+        libc::snprintf(
           out_str.as_ptr() as *mut c_char, OUT_STR_MAX_SIZE,
-          fmt_str.as_ptr() as *const c_char,
-          $val
-        )*/
-        libc::sprintf(
-          out_str.as_ptr() as *mut c_char,
           fmt_str.as_ptr() as *const c_char,
           $val
         )
@@ -352,43 +350,55 @@ impl FloatFormat {
       FloatFormat::ScientificLow{ sign: true, width: Some(width), precision: Some(precision)} =>
         format!("{:+width$.prec$e}", &v, width = *width as usize, prec = *precision as usize),
 
-      #[cfg(not(target_arch = "wasm32" ))]
+      //#[cfg(not(target_arch = "wasm32" ))]
+      #[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32" )))]
       FloatFormat::EngineerLow{ sign, width: None, precision: None} =>
         libc_fmt!(format!("%{}g", if *sign { "+" } else { "" }), v),
-      #[cfg(not(target_arch = "wasm32" ))]
+      //#[cfg(not(target_arch = "wasm32" ))]
+      #[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32" )))]
       FloatFormat::EngineerLow{ sign, width: Some(width), precision: None} =>
         libc_fmt!(format!("%{}{}g", if *sign { "+" } else { "" }, width), v),
-      #[cfg(not(target_arch = "wasm32" ))]
+      //#[cfg(not(target_arch = "wasm32" ))]
+      #[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32" )))]
       FloatFormat::EngineerLow{ sign, width: None, precision: Some(prec)} =>
         libc_fmt!(format!("%{}.{}g", if *sign { "+" } else { "" }, prec), v),
-      #[cfg(not(target_arch = "wasm32" ))]
+      //#[cfg(not(target_arch = "wasm32" ))]
+      #[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32" )))]
       FloatFormat::EngineerLow{ sign, width: Some(width), precision: Some(prec)} =>
         libc_fmt!(format!("%{}{}.{}g", if *sign { "+" } else { "" }, width, prec), v),
 
-      #[cfg(not(target_arch = "wasm32" ))]
+      //#[cfg(not(target_arch = "wasm32" ))]
+      #[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32" )))]
       FloatFormat::EngineerUpp{ sign, width: None, precision: None} =>
         libc_fmt!(format!("%{}G", if *sign { "+" } else { "" }), v),
-      #[cfg(not(target_arch = "wasm32" ))]
+      //#[cfg(not(target_arch = "wasm32" ))]
+      #[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32" )))]
       FloatFormat::EngineerUpp{ sign, width: Some(width), precision: None} =>
         libc_fmt!(format!("%{}{}G", if *sign { "+" } else { "" }, width), v),
-      #[cfg(not(target_arch = "wasm32" ))]
+      //#[cfg(not(target_arch = "wasm32" ))]
+      #[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32" )))]
       FloatFormat::EngineerUpp{ sign, width: None, precision: Some(prec)} =>
         libc_fmt!(format!("%{}.{}G", if *sign { "+" } else { "" }, prec), v),
-      #[cfg(not(target_arch = "wasm32" ))]
+      //#[cfg(not(target_arch = "wasm32" ))]
+      #[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32" )))]
       FloatFormat::EngineerUpp{ sign, width: Some(width), precision: Some(prec)} =>
         libc_fmt!(format!("%{}{}.{}G", if *sign { "+" } else { "" }, width, prec), v),
 
-      #[cfg(target_arch = "wasm32" )]
+      // #[cfg(target_arch = "wasm32" )]
+      #[cfg(any(target_os = "windows", target_arch = "wasm32" ))]
       FloatFormat::EngineerLow{ sign, width, precision: None} =>
         write_engineering_low(v, F::PREC_MAX, width, *sign),
-      #[cfg(target_arch = "wasm32" )]
+      // #[cfg(target_arch = "wasm32" )]
+      #[cfg(any(target_os = "windows", target_arch = "wasm32" ))]
       FloatFormat::EngineerLow{ sign, width, precision: Some(prec)} =>
         write_engineering_low(v, *prec as usize, width, *sign),
-      
-      #[cfg(target_arch = "wasm32" )]
+
+      // #[cfg(target_arch = "wasm32" )]
+      #[cfg(any(target_os = "windows", target_arch = "wasm32" ))]
       FloatFormat::EngineerUpp{ sign, width, precision: None} =>
         write_engineering_upp(v, F::PREC_MAX, width, *sign),
-      #[cfg(target_arch = "wasm32" )]
+      // #[cfg(target_arch = "wasm32" )]
+      #[cfg(any(target_os = "windows", target_arch = "wasm32" ))]
       FloatFormat::EngineerUpp{ sign, width, precision: Some(prec)} =>
         write_engineering_upp(v, *prec as usize, width, *sign),
     }
@@ -398,7 +408,8 @@ impl FloatFormat {
 // Taken from HadrienG here: https://github.com/HadrienG2/3photons-rust/blob/master/src/output.rs#L19
 // with modification (to work with both f32 and f64)
 // pub fn write_engineering(writer: &mut impl Write, x: f64, precision: usize) -> Result<(), Error> {
-#[cfg(target_arch = "wasm32" )]
+// #[cfg(target_arch = "wasm32" )]
+#[cfg(any(target_os = "windows", target_arch = "wasm32" ))]
 pub fn write_engineering_low<F: Float>(x: F, precision: usize, width: &Option<u8>, sign: bool) -> String {
   let mut precision = precision;
   let sig_digits = precision + 1;
@@ -430,7 +441,8 @@ pub fn write_engineering_low<F: Float>(x: F, precision: usize, width: &Option<u8
   }
 }
 
-#[cfg(target_arch = "wasm32" )]
+// #[cfg(target_arch = "wasm32" )]
+#[cfg(any(target_os = "windows", target_arch = "wasm32" ))]
 pub fn write_engineering_upp<F: Float>(x: F, precision: usize, width: &Option<u8>, sign: bool) -> String {
   let mut precision = precision;
   let sig_digits = precision + 1;
