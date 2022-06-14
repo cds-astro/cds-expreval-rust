@@ -207,8 +207,13 @@ macro_rules! libc_fmt {
       let mut fmt_str = $fmt_str.as_bytes().to_vec();
       fmt_str.push(0); // very important to end with char '\0' !
       let n_chars = unsafe {
-        libc::snprintf(
+        /*libc::snprintf(
           out_str.as_ptr() as *mut c_char, OUT_STR_MAX_SIZE,
+          fmt_str.as_ptr() as *const c_char,
+          $val
+        )*/
+        libc::sprintf(
+          out_str.as_ptr() as *mut c_char,
           fmt_str.as_ptr() as *const c_char,
           $val
         )
