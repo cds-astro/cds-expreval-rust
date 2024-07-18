@@ -1,16 +1,15 @@
-use nom::error::{ParseError, context, ErrorKind};
-use nom::{IResult, InputTakeAtPosition, AsChar};
 use nom::branch::alt;
-use nom::combinator::{map, map_res, cut};
-use nom::character::complete::digit1;
-use nom::sequence::{preceded, delimited};
 use nom::bytes::complete::tag;
 use nom::character::complete::char;
+use nom::character::complete::digit1;
+use nom::combinator::{cut, map, map_res};
+use nom::error::{context, ErrorKind, ParseError};
+use nom::sequence::{delimited, preceded};
+use nom::{AsChar, IResult, InputTakeAtPosition};
 
+use std::borrow::Cow;
 use std::num::ParseIntError;
 use std::str::FromStr;
-use std::borrow::Cow;
-
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Variable<'a> {
@@ -25,7 +24,8 @@ impl Variable<'_> {
     parse_variable(input)
   }*/
   pub fn parse<'a, E>() -> impl Fn(&'a str) -> IResult<&'a str, Variable<'a>, E>
-    where E: ParseError<&'a str>,
+  where
+    E: ParseError<&'a str>,
   {
     parse_variable::<'a, E>
   }
@@ -38,7 +38,8 @@ impl Variable<'_> {
 
 /// Parse a literal!
 fn parse_variable<'a, E>(input: &'a str) -> IResult<&'a str, Variable<'a>, E>
-  where E: ParseError<&'a str>,
+where
+  E: ParseError<&'a str>,
 {
   alt((
     map(parse_column_name, Variable::ColName),
@@ -46,32 +47,26 @@ fn parse_variable<'a, E>(input: &'a str) -> IResult<&'a str, Variable<'a>, E>
   ))(input)
 }
 
-
 fn is_word(chr: char) -> bool {
   chr.is_ascii_alphanumeric() || chr == '_'
 }
 
 #[allow(dead_code)]
 fn word0<T, E: ParseError<T>>(input: T) -> IResult<T, T, E>
-  where
-    T: InputTakeAtPosition,
-    <T as InputTakeAtPosition>::Item: AsChar,
+where
+  T: InputTakeAtPosition,
+  <T as InputTakeAtPosition>::Item: AsChar,
 {
   input.split_at_position_complete(|item| !is_word(item.as_char()))
 }
 
 // Inspired from: https://docs.rs/nom/6.0.0-alpha1/src/nom/character/complete.rs.html#639-651
 fn word1<T, E: ParseError<T>>(input: T) -> IResult<T, T, E>
-  where
-    T: InputTakeAtPosition,
-    <T as InputTakeAtPosition>::Item: AsChar,
+where
+  T: InputTakeAtPosition,
+  <T as InputTakeAtPosition>::Item: AsChar,
 {
-  input.split_at_position1_complete(
-    |item| {
-      !is_word(item.as_char())
-    },
-    ErrorKind::Space,
-  )
+  input.split_at_position1_complete(|item| !is_word(item.as_char()), ErrorKind::Space)
 }
 
 /// Parse a SQL colname identifer. Simple form:
@@ -81,20 +76,19 @@ fn word1<T, E: ParseError<T>>(input: T) -> IResult<T, T, E>
 /// - no `as` alias: `colname as toto`
 /// - accepts `[_a-zA-Z0-9]+`
 pub fn parse_sql_colname<'a, E>(input: &'a str) -> IResult<&'a str, Variable<'a>, E>
-  where E: ParseError<&'a str>,
+where
+  E: ParseError<&'a str>,
 {
   map(word1, |s| Variable::ColName(Cow::from(s)))(input)
 }
 
 /// Parse a base 10 unsigned integer (can starts with 0).
 fn parse_uint<'a, T, E>(input: &'a str) -> IResult<&'a str, T, E>
-  where
-    E: ParseError<&'a str>,
-    T: FromStr<Err=ParseIntError> {
-  map_res(
-    digit1,
-    |s: &'a str| s.parse::<T>()
-  )(input)
+where
+  E: ParseError<&'a str>,
+  T: FromStr<Err = ParseIntError>,
+{
+  map_res(digit1, |s: &'a str| s.parse::<T>())(input)
 }
 
 /*
@@ -118,12 +112,10 @@ pub fn parse_column_index_v2(buff: &[u8]) -> IResult<&[u8], Result<u16, Error>> 
 }*/
 
 fn parse_column_index<'a, E>(input: &'a str) -> IResult<&'a str, u16, E>
-  where E: ParseError<&'a str> {
-  context("Column Index",
-    preceded(
-      tag("$"),
-      parse_uint::<'a, u16, E>
-  ))(input)
+where
+  E: ParseError<&'a str>,
+{
+  context("Column Index", preceded(tag("$"), parse_uint::<'a, u16, E>))(input)
 }
 
 /// Parse a column name.
@@ -132,14 +124,14 @@ fn parse_column_index<'a, E>(input: &'a str) -> IResult<&'a str, u16, E>
 // pub fn parse_column_name<'a>(buff: &'a [u8]) -> IResult<&[u8], Cow<'a, str>> {
 // pub fn parse_column_name(buff: &str) -> IResult<&str, String> {
 fn parse_column_name<'a, E>(input: &'a str) -> IResult<&str, Cow<'a, str>, E>
-  where E: ParseError<&'a str> {
+where
+  E: ParseError<&'a str>,
+{
   // see https://github.com/Geal/nom/blob/5405e1173f1052f7e006dcb0b9cfda2b06557b65/examples/json.rs#L89
-  context("Column Name Expression",
-    delimited(
-      tag("${"),
-      cut(in_brackets),
-      char('}')
-   ))(input)
+  context(
+    "Column Name Expression",
+    delimited(tag("${"), cut(in_brackets), char('}')),
+  )(input)
   /* This is exmplained in the JSON nom example
   // https://github.com/Geal/nom/blob/5405e1173f1052f7e006dcb0b9cfda2b06557b65/examples/json.rs#L209-L286
    context("Column Name Expression",
@@ -177,7 +169,10 @@ fn in_brackets<'a, E: ParseError<&'a str>>(buf: &'a str) -> IResult<&str, Cow<'a
     // Another solution given at the end of the post is t add my own error
     // https://users.rust-lang.org/t/nom-how-to-raise-an-error-convert-other-errors-to-nom-errors/24701/6
     if buf.as_bytes()[0] == b'}' {
-      Err(nom::Err::Error(E::from_error_kind(buf, ErrorKind::AlphaNumeric)))
+      Err(nom::Err::Error(E::from_error_kind(
+        buf,
+        ErrorKind::AlphaNumeric,
+      )))
     } else {
       Err(nom::Err::Error(E::from_char(&buf[buf.len() - 1..], '}')))
     }
@@ -207,21 +202,44 @@ fn in_brackets<'a, E: ParseError<&'a str>>(buf: &'a str) -> IResult<&str, Cow<'a
 #[cfg(test)]
 mod tests {
   use super::*;
-  use nom::error::{VerboseError, convert_error};
-
+  use nom::error::{convert_error, VerboseError};
 
   #[test]
   fn test_parse_variable() {
     // Column index
-    assert_eq!(parse_variable::<VerboseError<_>>("$0"), Ok(("", Variable::ColIndex(0))));
-    assert_eq!(parse_variable::<VerboseError<_>>("$7"), Ok(("", Variable::ColIndex(7))));
-    assert_eq!(parse_variable::<VerboseError<_>>("$12"), Ok(("", Variable::ColIndex(12))));
-    assert_eq!(parse_variable::<VerboseError<_>>("$3596"), Ok(("", Variable::ColIndex(3596))));
+    assert_eq!(
+      parse_variable::<VerboseError<_>>("$0"),
+      Ok(("", Variable::ColIndex(0)))
+    );
+    assert_eq!(
+      parse_variable::<VerboseError<_>>("$7"),
+      Ok(("", Variable::ColIndex(7)))
+    );
+    assert_eq!(
+      parse_variable::<VerboseError<_>>("$12"),
+      Ok(("", Variable::ColIndex(12)))
+    );
+    assert_eq!(
+      parse_variable::<VerboseError<_>>("$3596"),
+      Ok(("", Variable::ColIndex(3596)))
+    );
     // Column name
-    assert_eq!(parse_variable::<VerboseError<_>>("${i}"), Ok(("", Variable::ColName("i".into()))));
-    assert_eq!(parse_variable::<VerboseError<_>>("${e_RAJ2000}"), Ok(("", Variable::ColName("e_RAJ2000".into()))));
-    assert_eq!(parse_variable::<VerboseError<_>>("${<Gmag>}"), Ok(("", Variable::ColName("<Gmag>".into()))));
-    assert_eq!(parse_variable::<VerboseError<_>>("${Gmag{toto\\}}"), Ok(("", Variable::ColName("Gmag{toto}".into()))));
+    assert_eq!(
+      parse_variable::<VerboseError<_>>("${i}"),
+      Ok(("", Variable::ColName("i".into())))
+    );
+    assert_eq!(
+      parse_variable::<VerboseError<_>>("${e_RAJ2000}"),
+      Ok(("", Variable::ColName("e_RAJ2000".into())))
+    );
+    assert_eq!(
+      parse_variable::<VerboseError<_>>("${<Gmag>}"),
+      Ok(("", Variable::ColName("<Gmag>".into())))
+    );
+    assert_eq!(
+      parse_variable::<VerboseError<_>>("${Gmag{toto\\}}"),
+      Ok(("", Variable::ColName("Gmag{toto}".into())))
+    );
   }
 
   #[test]
@@ -229,13 +247,19 @@ mod tests {
     // Success
     assert_eq!(parse_uint::<u8, VerboseError<_>>("1").unwrap().1, 1);
     assert_eq!(parse_uint::<usize, VerboseError<_>>("32").unwrap().1, 32);
-    assert_eq!(parse_uint::<u64, VerboseError<_>>("305849").unwrap().1, 305849);
+    assert_eq!(
+      parse_uint::<u64, VerboseError<_>>("305849").unwrap().1,
+      305849
+    );
     // Wrong type
     assert!(parse_uint::<u8, VerboseError<_>>("305849").is_err());
     // Parse error
     assert_eq!(parse_uint::<u32, VerboseError<_>>("0").unwrap().1, 0);
     assert_eq!(parse_uint::<u32, VerboseError<_>>("01").unwrap().1, 1);
-    assert_eq!(parse_uint::<u32, VerboseError<_>>("068841").unwrap().1, 68841);
+    assert_eq!(
+      parse_uint::<u32, VerboseError<_>>("068841").unwrap().1,
+      68841
+    );
   }
 
   /*#[test]
@@ -256,33 +280,38 @@ mod tests {
   fn test_parse_column_index() {
     println!("{:?}", &parse_column_index::<VerboseError<_>>("$2"));
     println!("{:?}", &parse_column_index::<VerboseError<_>>("$0"));
-    println!("{:?}", &parse_column_index::<VerboseError<_>>("$65981611645"));
+    println!(
+      "{:?}",
+      &parse_column_index::<VerboseError<_>>("$65981611645")
+    );
   }
 
-
-  fn parse_col_name(data: &str) {
+  fn parse_col_name_success(data: &str) -> bool {
     match parse_column_name::<VerboseError<&str>>(data) {
-      Err(nom::Err::Error(e))
-      | Err(nom::Err::Failure(e)) => {
+      Err(nom::Err::Error(e)) | Err(nom::Err::Failure(e)) => {
         // Err(e) => {
         println!("Verbose errors:\n{}", convert_error(data, e));
-      },
+        false
+      }
       Err(nom::Err::Incomplete(e)) => {
         println!("Error: {:?}", e);
-      },
-      Ok(res) => { println!("Success: {:?}", &res); },
+        false
+      }
+      Ok(res) => {
+        println!("Success: {:?}", &res);
+        true
+      }
     }
   }
 
   #[test]
   fn test_parse_column_name() {
-    parse_col_name("${}");
-    parse_col_name("${i}");
-    parse_col_name("${ra}");
-    parse_col_name(r#"${toto\\{\\\}aa}"#);
-    parse_col_name(r#"${toto{\}aa}"#);
-    parse_col_name(r#"${toto"#);
-    parse_col_name(r#"${u'mag}"#);
+    assert!(!parse_col_name_success("${}"));
+    assert!(parse_col_name_success("${i}"));
+    assert!(parse_col_name_success("${ra}"));
+    assert!(parse_col_name_success(r#"${toto\\{\\\}aa}"#));
+    assert!(parse_col_name_success(r#"${toto{\}aa}"#));
+    assert!(!parse_col_name_success(r#"${toto"#));
+    assert!(parse_col_name_success(r#"${u'mag}"#));
   }
-
 }
