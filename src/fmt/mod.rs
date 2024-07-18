@@ -1,4 +1,3 @@
-
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::num::ParseIntError;
@@ -64,23 +63,20 @@ pub(self) fn parse_width_and_prec(s: &str) -> Result<(Option<u8>, Option<u8>), P
   }
 }
 
-
 pub(super) mod bool;
-pub(super) mod string;
-pub(super) mod int;
 pub(super) mod float;
+pub(super) mod int;
+pub(super) mod string;
 
-use int::IntFormat;
 use float::FloatFormat;
+use int::IntFormat;
 
 pub enum Format {
   IntFormat(IntFormat),
   FloatFormat(FloatFormat),
 }
 
-
 impl Format {
-  
   pub fn parse(format_str: &str) -> Result<Self, ParseError> {
     let bytes = format_str.as_bytes();
     match bytes {
@@ -94,33 +90,37 @@ impl Format {
       | [b'%', .., b'E']
       | [b'%', .., b'g']
       | [b'%', .., b'G'] => FloatFormat::parse(format_str).map(Format::FloatFormat),
-      _ => Err(ParseError::ParseFmtError(format!("Format '{}' must start with '%' and end with one of [dboxXfeEgG].", format_str))),
+      _ => Err(ParseError::ParseFmtError(format!(
+        "Format '{}' must start with '%' and end with one of [dboxXfeEgG].",
+        format_str
+      ))),
     }
   }
-  
+
   pub fn format(&self, literal: Literal) -> Result<String, String> {
     match &self {
-      Format::IntFormat(int_fmt) => {
-        match literal {
-          Literal::U8(v) => Ok(int_fmt.format(v)),
-          Literal::U16(v) => Ok(int_fmt.format(v)),
-          Literal::U32(v) => Ok(int_fmt.format(v)),
-          Literal::U64(v) => Ok(int_fmt.format(v)),
-          Literal::I8(v) => Ok(int_fmt.format(v)),
-          Literal::I16(v) => Ok(int_fmt.format(v)),
-          Literal::I32(v) => Ok(int_fmt.format(v)),
-          Literal::I64(v) => Ok(int_fmt.format(v)),
-          _ => Err(format!("Expected literal of type integer instead of type {:?}", literal))
-        }
+      Format::IntFormat(int_fmt) => match literal {
+        Literal::U8(v) => Ok(int_fmt.format(v)),
+        Literal::U16(v) => Ok(int_fmt.format(v)),
+        Literal::U32(v) => Ok(int_fmt.format(v)),
+        Literal::U64(v) => Ok(int_fmt.format(v)),
+        Literal::I8(v) => Ok(int_fmt.format(v)),
+        Literal::I16(v) => Ok(int_fmt.format(v)),
+        Literal::I32(v) => Ok(int_fmt.format(v)),
+        Literal::I64(v) => Ok(int_fmt.format(v)),
+        _ => Err(format!(
+          "Expected literal of type integer instead of type {:?}",
+          literal
+        )),
       },
-      Format::FloatFormat(float_fmt) => {
-        match literal {
-          Literal::F32(v) => Ok(float_fmt.format(v)),
-          Literal::F64(v) => Ok(float_fmt.format(v)),
-          _ => Err(format!("Expected literal of type float instead of type {:?}", literal))
-        }
+      Format::FloatFormat(float_fmt) => match literal {
+        Literal::F32(v) => Ok(float_fmt.format(v)),
+        Literal::F64(v) => Ok(float_fmt.format(v)),
+        _ => Err(format!(
+          "Expected literal of type float instead of type {:?}",
+          literal
+        )),
       },
     }
   }
-  
 }

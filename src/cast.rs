@@ -9,16 +9,20 @@
 //! So we basically detect th `as type` or `::type`.
 //!
 
-use nom::IResult;
-use nom::error::{ParseError, context};
-use nom::sequence::{preceded, pair};
-use nom::branch::alt;
-use nom::bytes::complete::{tag, tag_no_case};
-use nom::combinator::value;
-use nom::character::complete::space1;
+use nom::{
+  branch::alt,
+  bytes::complete::{tag, tag_no_case},
+  character::complete::space1,
+  combinator::value,
+  error::{context, ParseError},
+  sequence::{pair, preceded},
+  IResult,
+};
 
-use crate::{Operator, Token, Stack};
-use crate::literal::Literal;
+use crate::{
+  literal::Literal,
+  {Operator, Stack, Token},
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cast {
@@ -39,7 +43,9 @@ pub enum Cast {
 
 impl Cast {
   pub fn parse<'a, E>(input: &'a str) -> IResult<&'a str, Cast, E>
-    where E: ParseError<&'a str> {
+  where
+    E: ParseError<&'a str>,
+  {
     parse_cast(input)
   }
 
@@ -63,37 +69,73 @@ impl Cast {
 }
 
 fn parse_cast<'a, E>(input: &'a str) -> IResult<&'a str, Cast, E>
-  where E: ParseError<&'a str>,
+where
+  E: ParseError<&'a str>,
 {
-  context("Cast operation",
+  context(
+    "Cast operation",
     alt((
-      preceded(
-        pair(tag_no_case("as"), space1),
-        parse_cast_type),
-      preceded(
-        tag("::"),
-        parse_cast_type),
-    ))
+      preceded(pair(tag_no_case("as"), space1), parse_cast_type),
+      preceded(tag("::"), parse_cast_type),
+    )),
   )(input)
 }
 
 fn parse_cast_type<'a, E>(input: &'a str) -> IResult<&'a str, Cast, E>
-  where E: ParseError<&'a str>,
+where
+  E: ParseError<&'a str>,
 {
   alt((
-    value(Cast::Bool, alt((tag_no_case("boolean"), tag_no_case("bool")))),
-    value(Cast::Char, alt((tag_no_case("char(1)"), tag_no_case("nchar(1)")))),
+    value(
+      Cast::Bool,
+      alt((tag_no_case("boolean"), tag_no_case("bool"))),
+    ),
+    value(
+      Cast::Char,
+      alt((tag_no_case("char(1)"), tag_no_case("nchar(1)"))),
+    ),
     value(Cast::U8, alt((tag_no_case("u8"), tag_no_case("tinyint")))),
     value(Cast::U16, tag_no_case("u16")),
     value(Cast::U32, tag_no_case("u32")),
     value(Cast::U64, tag_no_case("u64")),
     value(Cast::I8, alt((tag_no_case("i8"), tag_no_case("byte")))),
-    value(Cast::I16, alt((tag_no_case("i16"), tag_no_case("smallint"), tag_no_case("short")))),
-    value(Cast::I32, alt((tag_no_case("i32"), tag_no_case("int"), tag_no_case("integer")))),
-    value(Cast::I64, alt((tag_no_case("i64"), tag_no_case("bigint"), tag_no_case("long")))),
+    value(
+      Cast::I16,
+      alt((
+        tag_no_case("i16"),
+        tag_no_case("smallint"),
+        tag_no_case("short"),
+      )),
+    ),
+    value(
+      Cast::I32,
+      alt((
+        tag_no_case("i32"),
+        tag_no_case("int"),
+        tag_no_case("integer"),
+      )),
+    ),
+    value(
+      Cast::I64,
+      alt((
+        tag_no_case("i64"),
+        tag_no_case("bigint"),
+        tag_no_case("long"),
+      )),
+    ),
     value(Cast::F64, alt((tag_no_case("f32"), tag_no_case("real")))),
-    value(Cast::F64, alt((tag_no_case("f64"), tag_no_case("double precision")))),
-    value(Cast::String, alt((tag_no_case("String"), tag_no_case("varchar"), tag_no_case("char")))),
+    value(
+      Cast::F64,
+      alt((tag_no_case("f64"), tag_no_case("double precision"))),
+    ),
+    value(
+      Cast::String,
+      alt((
+        tag_no_case("String"),
+        tag_no_case("varchar"),
+        tag_no_case("char"),
+      )),
+    ),
   ))(input)
 }
 impl<'a> Operator<'a> for Cast {
@@ -103,11 +145,13 @@ impl<'a> Operator<'a> for Cast {
 
   // is_left_to_right associative
   fn is_left_associative(&self) -> bool {
-   false
+    false
   }
 
   fn eval(&self, stack: &mut Vec<Literal>) -> Result<(), String> {
-    self.literal_apply(&stack.pop().unwrap()).map(|res| stack.push(res))
+    self
+      .literal_apply(&stack.pop().unwrap())
+      .map(|res| stack.push(res))
   }
 
   fn try_eval_literal(&mut self, stack: &mut Vec<Token<'a>>) -> Result<bool, String> {

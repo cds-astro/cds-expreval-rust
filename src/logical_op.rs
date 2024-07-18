@@ -1,15 +1,15 @@
-//! Module containing logical operators. 
+//! Module containing logical operators.
 
 use nom::{
-  IResult,
   branch::alt,
-  combinator::value,
-  character::complete::char,
   bytes::complete::{tag, tag_no_case},
+  character::complete::char,
+  combinator::value,
   error::ParseError,
+  IResult,
 };
-use super::{Operator, Token, Stack};
-use super::literal::Literal;
+
+use super::{literal::Literal, Operator, Stack, Token};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum UnaryLogicalOperator {
@@ -17,12 +17,13 @@ pub enum UnaryLogicalOperator {
 }
 
 impl UnaryLogicalOperator {
-
   pub fn parse<'a, E>(input: &'a str) -> IResult<&'a str, UnaryLogicalOperator, E>
-    where E: ParseError<&'a str> {
+  where
+    E: ParseError<&'a str>,
+  {
     alt((
       value(UnaryLogicalOperator::Not, char('!')),
-      value(UnaryLogicalOperator::Not, tag_no_case("NOT "))
+      value(UnaryLogicalOperator::Not, tag_no_case("NOT ")),
     ))(input)
   }
 
@@ -33,11 +34,10 @@ impl UnaryLogicalOperator {
   pub fn literal_apply(&self, literal: &Literal) -> Result<Literal, String> {
     match literal {
       Literal::Bool(b) => Ok(Literal::Bool(!*b)),
-      Literal::Opt(opt) =>
-        match opt {
-          None => Ok(Literal::Opt(None)),
-          Some(l) => self.literal_apply(l),
-        }
+      Literal::Opt(opt) => match opt {
+        None => Ok(Literal::Opt(None)),
+        Some(l) => self.literal_apply(l),
+      },
       // If it is a literal, it must be of one of the above types!!
       _ => Err(format!("Expected: literal bool. Actual: {:?}", &literal)),
     }
@@ -57,13 +57,13 @@ impl<'a> Operator<'a> for UnaryLogicalOperator {
   fn eval(&self, stack: &mut Vec<Literal>) -> Result<(), String> {
     const ERR: &str = "Eval(). Expected: 1 literal. Actual: empty stack";
     let literal = stack.pop().ok_or_else(|| String::from(ERR))?;
-    self.literal_apply(&literal).map(|l|  stack.push(l))
+    self.literal_apply(&literal).map(|l| stack.push(l))
   }
 
   fn try_eval_literal(&mut self, stack: &mut Vec<Token<'a>>) -> Result<bool, String> {
     if let Some(token) = stack.top() {
       if let Token::Literal(literal) = &token {
-        self.literal_apply(literal).map(|l|  {
+        self.literal_apply(literal).map(|l| {
           stack.pop();
           stack.push(Token::Literal(l));
           true
@@ -77,20 +77,20 @@ impl<'a> Operator<'a> for UnaryLogicalOperator {
   }
 }
 
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum LogicalOperator {
   And, // && or AND
   Or,  // || or OR
-  // Xor, // ^^ or XOR (same as != )
-  // Eq,  //    or EQ, equivalence, or boolean equality (same as ==)
-  // Imp, // -> or IMP, material implication
+       // Xor, // ^^ or XOR (same as != )
+       // Eq,  //    or EQ, equivalence, or boolean equality (same as ==)
+       // Imp, // -> or IMP, material implication
 }
 
 impl LogicalOperator {
-
   pub fn parse<'a, E>(input: &'a str) -> IResult<&'a str, LogicalOperator, E>
-    where E: ParseError<&'a str> {
+  where
+    E: ParseError<&'a str>,
+  {
     alt((
       value(LogicalOperator::And, tag("&&")),
       value(LogicalOperator::Or, tag("||")),
@@ -108,7 +108,6 @@ impl LogicalOperator {
     ))(buff)
   }*/
 
-
   pub fn apply(&self, left: bool, right: bool) -> bool {
     match *self {
       LogicalOperator::And => left && right,
@@ -122,17 +121,18 @@ impl LogicalOperator {
   pub fn literal_apply(&self, left: &Literal, right: &Literal) -> Result<Literal, String> {
     match (left, right) {
       (Literal::Bool(l), Literal::Bool(r)) => Ok(Literal::Bool(self.apply(*l, *r))),
-      (Literal::Opt(opt_l), _) =>
-        match opt_l {
-          None => Ok(Literal::Opt(None)),
-          Some(l_l) => self.literal_apply(l_l, right),
-        },
-      (_, Literal::Opt(opt_r)) =>
-        match opt_r {
-          None => Ok(Literal::Opt(None)),
-          Some(l_r) => self.literal_apply(left, l_r),
-        },
-      _ => Err(format!("Expected: 2x literal bool. Actual: {:?} and {:?}", &left, &right)),
+      (Literal::Opt(opt_l), _) => match opt_l {
+        None => Ok(Literal::Opt(None)),
+        Some(l_l) => self.literal_apply(l_l, right),
+      },
+      (_, Literal::Opt(opt_r)) => match opt_r {
+        None => Ok(Literal::Opt(None)),
+        Some(l_r) => self.literal_apply(left, l_r),
+      },
+      _ => Err(format!(
+        "Expected: 2x literal bool. Actual: {:?} and {:?}",
+        &left, &right
+      )),
     }
   }
 }
@@ -154,8 +154,12 @@ impl<'a> Operator<'a> for LogicalOperator {
   }
 
   fn eval(&self, stack: &mut Vec<Literal>) -> Result<(), String> {
-    if stack.len() < 2 { // Ensure it is tested before and remove ?
-      return Err(format!("Eval(). Expected: 2 tokens. Actual stack size: {}.", stack.len()));
+    if stack.len() < 2 {
+      // Ensure it is tested before and remove ?
+      return Err(format!(
+        "Eval(). Expected: 2 tokens. Actual stack size: {}.",
+        stack.len()
+      ));
     }
     let right = stack.pop().unwrap();
     let left = stack.pop().unwrap();
@@ -163,14 +167,17 @@ impl<'a> Operator<'a> for LogicalOperator {
       stack.push(Literal::Bool(self.apply(*l, *r)));
       Ok(())
     } else {
-      Err(format!("Expected: 2x literal bool. Actual: {:?} and {:?}", &left, &right))
+      Err(format!(
+        "Expected: 2x literal bool. Actual: {:?} and {:?}",
+        &left, &right
+      ))
     }
   }
 
   fn try_eval_literal(&mut self, stack: &mut Vec<Token<'a>>) -> Result<bool, String> {
     if let (Some(l_token), Some(r_token)) = (stack.top1(), stack.top()) {
       if let (Token::Literal(l_literal), Token::Literal(r_literal)) = (l_token, r_token) {
-        self.literal_apply(&l_literal, &r_literal).map(|l|  {
+        self.literal_apply(&l_literal, &r_literal).map(|l| {
           stack.pop();
           stack.pop();
           stack.push(Token::Literal(l));

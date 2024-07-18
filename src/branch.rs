@@ -1,5 +1,4 @@
-use super::{Token, Operator, Stack};
-use super::literal::Literal;
+use super::{literal::Literal, Operator, Stack, Token};
 
 /// Represents the ternary operator, storing the 2 possible branches.
 #[derive(Clone, Debug, PartialEq)]
@@ -9,11 +8,9 @@ pub struct Branch<'a> {
 }
 
 impl<'a> Branch<'a> {
-
   pub(super) fn new(btrue: Vec<Token<'a>>, bfals: Vec<Token<'a>>) -> Branch<'a> {
     Branch { btrue, bfals }
   }
-
 }
 
 impl<'a> Operator<'a> for Branch<'a> {
@@ -42,7 +39,7 @@ impl<'a> Operator<'a> for Branch<'a> {
       if let Token::Literal(literal) = &token {
         if let Literal::Bool(b) = literal {
           stack.pop();
-          stack.append(if *b { &mut self.btrue } else {  &mut self.bfals });
+          stack.append(if *b { &mut self.btrue } else { &mut self.bfals });
           Ok(true)
         } else {
           Err(format!("Expected: literal bool. Actual: {:?}", &literal))

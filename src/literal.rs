@@ -1,19 +1,18 @@
-use nom::{IResult, InputTake, Compare, InputLength, InputTakeAtPosition, Slice, Offset, InputIter, AsChar, AsBytes};
-use nom::branch::alt;
-use nom::combinator::{map, cut, value, recognize, opt, map_res, peek, not};
-use nom::bytes::complete::{tag_no_case, tag, take};
-use nom::error::{ParseError, context, ErrorKind};
-use nom::sequence::{preceded, terminated, pair, tuple};
-use nom::character::complete::{alpha1, char};
-use nom::lib::std::ops::{RangeFrom, RangeTo};
+use std::{borrow::Cow, cmp::Ordering, convert::From, str};
 
-use std::str;
-use std::convert::From;
-use std::borrow::Cow;
-use std::cmp::Ordering;
+use nom::{
+  branch::alt,
+  bytes::complete::{tag, tag_no_case, take},
+  character::complete::{alpha1, char},
+  combinator::{cut, map, map_res, not, opt, peek, recognize, value},
+  error::{context, ErrorKind, ParseError},
+  lib::std::ops::{RangeFrom, RangeTo},
+  sequence::{pair, preceded, terminated, tuple},
+  AsBytes, AsChar, Compare, IResult, InputIter, InputLength, InputTake, InputTakeAtPosition,
+  Offset, Slice,
+};
 
-use super::arithmetic_op::ArithmeticOperator;
-use super::fieldtype::FieldType;
+use super::{arithmetic_op::ArithmeticOperator, fieldtype::FieldType};
 
 // C.f: https://github.com/ms705/nom-sql/blob/master/src/common.rs#L92
 
@@ -51,28 +50,36 @@ impl Ord for Literal {
 // Macro made to implement From type on Literal
 macro_rules! impl_from {
   ($value:path, $t:ty) => {
-  impl From<Literal> for $t {
-    fn from(literal: Literal) -> Self {
-      match literal {
-        $value(v) => v,
-        _ => panic!("Called `From<Literal> for {}` on {}", std::any::type_name::<$t>(), std::any::type_name::<Self>())
+    impl From<Literal> for $t {
+      fn from(literal: Literal) -> Self {
+        match literal {
+          $value(v) => v,
+          _ => panic!(
+            "Called `From<Literal> for {}` on {}",
+            std::any::type_name::<$t>(),
+            std::any::type_name::<Self>()
+          ),
+        }
       }
     }
-  }
-  impl From<&Literal> for $t {
-    fn from(literal: &Literal) -> Self {
-      match literal {
-        $value(v) => v.clone(),
-        _ => panic!("Called `From<&Literal> for {}` on {}", std::any::type_name::<$t>(), std::any::type_name::<Self>())
+    impl From<&Literal> for $t {
+      fn from(literal: &Literal) -> Self {
+        match literal {
+          $value(v) => v.clone(),
+          _ => panic!(
+            "Called `From<&Literal> for {}` on {}",
+            std::any::type_name::<$t>(),
+            std::any::type_name::<Self>()
+          ),
+        }
       }
     }
-  }
-  impl From<$t> for Literal {
-    fn from(v: $t) -> Self {
-      $value(v)
+    impl From<$t> for Literal {
+      fn from(v: $t) -> Self {
+        $value(v)
+      }
     }
-  }
-  }
+  };
 }
 
 impl_from!(Literal::Bool, bool);
@@ -120,7 +127,6 @@ macro_rules! cast_fn {
 
 // Improve casts using the `cast` crate: https://crates.io/crates/cast ?
 impl Literal {
-
   pub fn is_finite(&self) -> bool {
     match self {
       Literal::F32(f) => f.is_finite(),
@@ -153,18 +159,17 @@ impl Literal {
       Literal::F32(_) => FieldType::F32,
       Literal::F64(_) => FieldType::F64,
       Literal::String(_) => FieldType::String,
-      Literal::Opt(opt) => {
-        FieldType::Opt(
-          match opt {
-            None => FieldType::Null,
-            Some(l) => l.get_type()
-          }.into()
-        )
-      },
+      Literal::Opt(opt) => FieldType::Opt(
+        match opt {
+          None => FieldType::Null,
+          Some(l) => l.get_type(),
+        }
+        .into(),
+      ),
       Literal::Array2xF64(_) => FieldType::Array {
         len: 2,
-        atype: Box::new(FieldType::F64)
-      }
+        atype: Box::new(FieldType::F64),
+      },
     }
   }
 
@@ -185,14 +190,11 @@ impl Literal {
       FieldType::F64 => Literal::F64(Default::default()),
       FieldType::String => Literal::String(Default::default()),
       FieldType::Opt(opt_type) => Literal::Opt(Some(Literal::get_default(opt_type).into())),
-      FieldType::Array{ len: 2, atype } => {
-        match atype.as_ref() {
-          FieldType::F64 => Literal::Array2xF64(Default::default()),
-          _ => todo!(),
-        }
+      FieldType::Array { len: 2, atype } => match atype.as_ref() {
+        FieldType::F64 => Literal::Array2xF64(Default::default()),
+        _ => todo!(),
       },
-      FieldType::Array{ len: _, atype: _} => todo!(),
-
+      FieldType::Array { len: _, atype: _ } => todo!(),
     }
   }
 
@@ -201,7 +203,9 @@ impl Literal {
   }
 
   pub fn parse<'a, E>(input: &'a str) -> IResult<&'a str, Literal, E>
-    where E: ParseError<&'a str> {
+  where
+    E: ParseError<&'a str>,
+  {
     parse_literal(input)
   }
 
@@ -216,7 +220,7 @@ impl Literal {
   /*pub fn to_none(&self) -> Result<Literal, String> {
     match self {
       Literal::Null => Ok(Literal::Null),
-      Literal::Opt(l) => 
+      Literal::Opt(l) =>
       match l {
         FieldType::Bool => Literal::Bool(Default::default()),
         FieldType::Char => Literal::Char(Default::default()),
@@ -240,7 +244,7 @@ impl Literal {
     match self {
       Literal::U8(v) => Ok((*v) as u16),
       Literal::U16(v) => Ok(*v),
-      _ => Err(format!("Datatype {:?} can't be cast to i64!", &self))
+      _ => Err(format!("Datatype {:?} can't be cast to i64!", &self)),
     }
   }
 
@@ -249,7 +253,7 @@ impl Literal {
       Literal::U8(v) => Ok((*v) as u32),
       Literal::U16(v) => Ok((*v) as u32),
       Literal::U32(v) => Ok(*v),
-      _ => Err(format!("Datatype {:?} can't be cast to i64!", &self))
+      _ => Err(format!("Datatype {:?} can't be cast to i64!", &self)),
     }
   }
 
@@ -259,7 +263,7 @@ impl Literal {
       Literal::U16(v) => Ok((*v) as u64),
       Literal::U32(v) => Ok((*v) as u64),
       Literal::U64(v) => Ok(*v),
-      _ => Err(format!("Datatype {:?} can't be cast to i64!", &self))
+      _ => Err(format!("Datatype {:?} can't be cast to i64!", &self)),
     }
   }
 
@@ -269,7 +273,7 @@ impl Literal {
       Literal::U16(v) => Ok((*v) as i16), // not necessarily safe
       Literal::I8(v) => Ok((*v) as i16),
       Literal::I16(v) => Ok(*v),
-      _ => Err(format!("Datatype {:?} can't be cast to i64!", &self))
+      _ => Err(format!("Datatype {:?} can't be cast to i64!", &self)),
     }
   }
 
@@ -281,10 +285,10 @@ impl Literal {
       Literal::I8(v) => Ok((*v) as i32),
       Literal::I16(v) => Ok((*v) as i32),
       Literal::I32(v) => Ok(*v),
-      _ => Err(format!("Datatype {:?} can't be cast to i64!", &self))
+      _ => Err(format!("Datatype {:?} can't be cast to i64!", &self)),
     }
   }
-  
+
   pub fn to_i64(&self) -> Result<i64, String> {
     match self {
       Literal::U8(v) => Ok((*v) as i64),
@@ -295,7 +299,7 @@ impl Literal {
       Literal::I16(v) => Ok((*v) as i64),
       Literal::I32(v) => Ok((*v) as i64),
       Literal::I64(v) => Ok(*v),
-      _ => Err(format!("Datatype {:?} can't be cast to i64!", &self))
+      _ => Err(format!("Datatype {:?} can't be cast to i64!", &self)),
     }
   }
 
@@ -309,8 +313,8 @@ impl Literal {
       Literal::I16(v) => Ok((*v) as f32),
       Literal::I32(v) => Ok((*v) as f32),
       Literal::I64(v) => Ok((*v) as f32), // not necessarily safe
-      Literal::F32(v) => Ok(*v), // not necessarily safe
-      _ => Err(format!("Datatype {:?} can't be cast to f32!", &self))
+      Literal::F32(v) => Ok(*v),          // not necessarily safe
+      _ => Err(format!("Datatype {:?} can't be cast to f32!", &self)),
     }
   }
 
@@ -326,10 +330,10 @@ impl Literal {
       Literal::I64(v) => Ok((*v) as f64),
       Literal::F32(v) => Ok((*v) as f64),
       Literal::F64(v) => Ok(*v),
-      _ => Err(format!("Datatype {:?} can't be cast to f64!", &self))
+      _ => Err(format!("Datatype {:?} can't be cast to f64!", &self)),
     }
   }
-  
+
   pub fn as_bool(&self) -> Result<Literal, String> {
     match self {
       Literal::Bool(v) => Ok((*v).into()),
@@ -342,30 +346,30 @@ impl Literal {
       Literal::I16(v) => Ok((*v != 0).into()),
       Literal::I32(v) => Ok((*v != 0).into()),
       Literal::I64(v) => Ok((*v != 0).into()),
-      Literal::Opt(opt) =>
-        Ok(Literal::Opt(
-          opt.as_ref()
-            .map(|l| l.as_bool().map(Box::new))
-            .transpose()?
-        )),
-      _ => Err(format!("Datatype {:?} can't be cast to Boolean!", &self))
+      Literal::Opt(opt) => Ok(Literal::Opt(
+        opt
+          .as_ref()
+          .map(|l| l.as_bool().map(Box::new))
+          .transpose()?,
+      )),
+      _ => Err(format!("Datatype {:?} can't be cast to Boolean!", &self)),
     }
   }
   pub fn as_char(&self) -> Result<Literal, String> {
     match self {
-      Literal::Bool(v) => Ok((if *v { 'T'} else { 'F' }).into()),
+      Literal::Bool(v) => Ok((if *v { 'T' } else { 'F' }).into()),
       Literal::Char(v) => Ok((*v).into()),
       Literal::U8(v) => Ok(((*v) as char).into()),
       //Literal::U16(v) => Ok(((*v) as char).into()),
       //Literal::U32(v) => Ok(((*v) as char).into()), look at https://doc.rust-lang.org/std/char/fn.from_u32.html
       //Literal::U64(v) => Ok(((*v) as char).into()),
-      Literal::Opt(opt) =>
-        Ok(Literal::Opt(
-          opt.as_ref()
-            .map(|l| l.as_char().map(Box::new))
-            .transpose()?
-        )),
-      _ => Err(format!("Datatype {:?} can't be cast to Character!", &self))
+      Literal::Opt(opt) => Ok(Literal::Opt(
+        opt
+          .as_ref()
+          .map(|l| l.as_char().map(Box::new))
+          .transpose()?,
+      )),
+      _ => Err(format!("Datatype {:?} can't be cast to Character!", &self)),
     }
   }
   cast_fn!(as_u8, u8, self);
@@ -393,13 +397,13 @@ impl Literal {
       Literal::F32(v) => Ok((*v).to_string().into()),
       Literal::F64(v) => Ok((*v).to_string().into()),
       Literal::String(v) => Ok(v.clone().into()),
-      Literal::Opt(opt) =>
-        Ok(Literal::Opt(
-          opt.as_ref()
-            .map(|l| l.as_string().map(Box::new))
-            .transpose()?
-        )),
-      _ => Err(format!("Datatype {:?} can't be cast to String!", &self))
+      Literal::Opt(opt) => Ok(Literal::Opt(
+        opt
+          .as_ref()
+          .map(|l| l.as_string().map(Box::new))
+          .transpose()?,
+      )),
+      _ => Err(format!("Datatype {:?} can't be cast to String!", &self)),
     }
   }
 
@@ -424,12 +428,13 @@ impl Literal {
         .unwrap_or_else(|| String::from("NULL")),
     }
   }*/
-
 }
 
 impl std::fmt::Display for Literal {
   fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-    write!(f, "{}",
+    write!(
+      f,
+      "{}",
       match self {
         Literal::Null => String::from("NULL"),
         Literal::Bool(v) => (*v).to_string(),
@@ -445,7 +450,8 @@ impl std::fmt::Display for Literal {
         Literal::F32(v) => (*v).to_string(),
         Literal::F64(v) => (*v).to_string(),
         Literal::String(v) => (*v).to_string(),
-        Literal::Opt(opt) => opt.as_ref()
+        Literal::Opt(opt) => opt
+          .as_ref()
           .map(|l| l.to_string())
           .unwrap_or_else(|| String::from("NULL")),
         Literal::Array2xF64(v) => format!("[{}, {}]", v[0], v[1]),
@@ -454,10 +460,10 @@ impl std::fmt::Display for Literal {
   }
 }
 
-
 /// Parse a literal!
 fn parse_literal<'a, E>(input: &'a str) -> IResult<&'a str, Literal, E>
-  where E: ParseError<&'a str>,
+where
+  E: ParseError<&'a str>,
 {
   // The order matters:
   // - float before uint before int
@@ -468,7 +474,10 @@ fn parse_literal<'a, E>(input: &'a str) -> IResult<&'a str, Literal, E>
     parse_string,
     parse_string_single_quoted,
     parse_float(),
-    value(Literal::F64(2.0 * std::f64::consts::PI/*std::f64::consts::TAU*/), tag_no_case("2pi")),
+    value(
+      Literal::F64(2.0 * std::f64::consts::PI /*std::f64::consts::TAU*/),
+      tag_no_case("2pi"),
+    ),
     // parse_u32(),
     parse_uint(),
     parse_int(),
@@ -476,38 +485,65 @@ fn parse_literal<'a, E>(input: &'a str) -> IResult<&'a str, Literal, E>
     // value(Literal::F64(std::f64::consts::PI), tag_no_case("pi")),
     // value(Literal::F64(std::f64::consts::E), tag_no_case("e")),
     //     value(Literal::F64(2.0 * std::f64::consts::PI), tag_no_case("tau")),
-    value(Literal::F64(std::f64::consts::PI), pair(tag_no_case("pi"), peek(not(alt((alpha1, tag("_"))))))),
-    value(Literal::F64(2.0 * std::f64::consts::PI), pair(tag_no_case("tau"), peek(not(alt((alpha1, tag("_"))))))),
-    value(Literal::F64(std::f64::consts::E), pair(tag_no_case("e"), peek(not(alt((alpha1, tag("_"))))))),
-    value(Literal::F64(std::f64::consts::SQRT_2), tag_no_case("sqrt(2)")),
+    value(
+      Literal::F64(std::f64::consts::PI),
+      pair(tag_no_case("pi"), peek(not(alt((alpha1, tag("_")))))),
+    ),
+    value(
+      Literal::F64(2.0 * std::f64::consts::PI),
+      pair(tag_no_case("tau"), peek(not(alt((alpha1, tag("_")))))),
+    ),
+    value(
+      Literal::F64(std::f64::consts::E),
+      pair(tag_no_case("e"), peek(not(alt((alpha1, tag("_")))))),
+    ),
+    value(
+      Literal::F64(std::f64::consts::SQRT_2),
+      tag_no_case("sqrt(2)"),
+    ),
     value(Literal::F64(std::f64::consts::LN_2), tag_no_case("ln(2)")),
     value(Literal::F64(std::f64::consts::LN_10), tag_no_case("ln(10)")),
-    value(Literal::F64(std::f64::consts::FRAC_PI_2), tag_no_case("pi/2")),
-    value(Literal::F64(std::f64::consts::FRAC_PI_3), tag_no_case("pi/3")),
-    value(Literal::F64(std::f64::consts::FRAC_PI_4), tag_no_case("pi/4")),
-    value(Literal::F64(std::f64::consts::FRAC_PI_6), tag_no_case("pi/6")),
-    value(Literal::F64(std::f64::consts::FRAC_PI_8), tag_no_case("pi/8")),
+    value(
+      Literal::F64(std::f64::consts::FRAC_PI_2),
+      tag_no_case("pi/2"),
+    ),
+    value(
+      Literal::F64(std::f64::consts::FRAC_PI_3),
+      tag_no_case("pi/3"),
+    ),
+    value(
+      Literal::F64(std::f64::consts::FRAC_PI_4),
+      tag_no_case("pi/4"),
+    ),
+    value(
+      Literal::F64(std::f64::consts::FRAC_PI_6),
+      tag_no_case("pi/6"),
+    ),
+    value(
+      Literal::F64(std::f64::consts::FRAC_PI_8),
+      tag_no_case("pi/8"),
+    ),
   ))(input)
 }
 
 /// Parse the `null` tag (case insensitive)
 fn parse_null<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
-  where
-    I: Clone + InputTake + Compare<&'static str>,
-    E: ParseError<I>,
+where
+  I: Clone + InputTake + Compare<&'static str>,
+  E: ParseError<I>,
 {
   map(tag_no_case("null"), |_| Literal::Null)
 }
 
 /// Parse a boolean defined by `true` or `false` (case insensitive)
 fn parse_bool<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
-  where
-    I: Clone + InputTake + Compare<&'static str>,
-    E: ParseError<I>,
+where
+  I: Clone + InputTake + Compare<&'static str>,
+  E: ParseError<I>,
 {
   alt((
     map(tag_no_case("true"), |_| Literal::Bool(true)),
-    map(tag_no_case("false"), |_| Literal::Bool(false))
+    map(tag_no_case("false"), |_| Literal::Bool(false)),
   ))
 }
 
@@ -518,21 +554,19 @@ fn parse_bool<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
 /// * you can use: `'\n'`, `'\r'`, `'\t'`, `'\0'`, `'\a'`, `'\b'`, `'\v'`, `'\f'`, `'\r'`
 /// * you can use non-ascii chars: `'💗'`
 fn parse_char<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
-  where
-    I: Clone
-    + InputTake
-    + InputIter
-    + Slice<RangeTo<usize>>
-    + Compare<&'static str>,
-    <I as InputIter>::Item: AsChar,
-    E: ParseError<I>,
+where
+  I: Clone + InputTake + InputIter + Slice<RangeTo<usize>> + Compare<&'static str>,
+  <I as InputIter>::Item: AsChar,
+  E: ParseError<I>,
 {
   // Inspired from here:
   // https://github.com/Geal/nom/blob/5405e1173f1052f7e006dcb0b9cfda2b06557b65/examples/json.rs#L77-L96
-  context("Char literal",
+  context(
+    "Char literal",
     preceded(
       tag("'"),
-      cut( // transforms `Err::Error(e)` in `Err::Failure(e)`: we found "'" so we are in the right branch!
+      cut(
+        // transforms `Err::Error(e)` in `Err::Failure(e)`: we found "'" so we are in the right branch!
         terminated(
           alt((
             value(Literal::Char('\''), tag("\\'")), // \' to be transformed in '
@@ -547,20 +581,21 @@ fn parse_char<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
             value(Literal::Char('\\'), tag("\\\\")), // \\ to be transformed in \
             map(
               take(1_usize), // anychar() takes only one byte and do not work with &[u8]
-              |s: I| Literal::Char(s.iter_elements().next().unwrap().as_char())
-            )
+              |s: I| Literal::Char(s.iter_elements().next().unwrap().as_char()),
+            ),
           )),
-           tag("'")
-        )
-      )
-    )
+          tag("'"),
+        ),
+      ),
+    ),
   )
 }
 
 /// Parse a double-quoted String: "my string".
 /// Double quotes must be escaped: "My \"double\" quoted string \\n".
 fn parse_string<'a, E>(input: &'a str) -> IResult<&'a str, Literal, E>
-  where E: ParseError<&'a str>,
+where
+  E: ParseError<&'a str>,
 {
   // see https://github.com/Geal/nom/blob/5405e1173f1052f7e006dcb0b9cfda2b06557b65/examples/json.rs#L77-L96
   // that I modified
@@ -568,40 +603,49 @@ fn parse_string<'a, E>(input: &'a str) -> IResult<&'a str, Literal, E>
 }
 
 pub(crate) fn parse_string_db_quote<'a, E>(input: &'a str) -> IResult<&'a str, Cow<'a, str>, E>
-  where E: ParseError<&'a str>,
+where
+  E: ParseError<&'a str>,
 {
   // see https://github.com/Geal/nom/blob/5405e1173f1052f7e006dcb0b9cfda2b06557b65/examples/json.rs#L77-L96
   // that I modified
-  context("String literal (double quoted)",
+  context(
+    "String literal (double quoted)",
     preceded(
       char('"'),
       cut(terminated(
         // escaped(alphanumeric, '\\', one_of("\"n\\")),
         in_double_quotes,
-        char('"'))))
+        char('"'),
+      )),
+    ),
   )(input)
 }
 
 /// Parse a single-quoted String: 'my string'.
 /// Single quotes must be escaped: 'My \'double\' quoted string \\n'.
 pub fn parse_string_single_quoted<'a, E>(input: &'a str) -> IResult<&'a str, Literal, E>
-  where E: ParseError<&'a str>,
+where
+  E: ParseError<&'a str>,
 {
   map(parse_string_sp_quote, |cow| Literal::String(cow.into()))(input)
 }
 
 pub(crate) fn parse_string_sp_quote<'a, E>(input: &'a str) -> IResult<&'a str, Cow<'a, str>, E>
-  where E: ParseError<&'a str>,
+where
+  E: ParseError<&'a str>,
 {
   // see https://github.com/Geal/nom/blob/5405e1173f1052f7e006dcb0b9cfda2b06557b65/examples/json.rs#L77-L96
   // that I modified
-  context("String literal (double quoted)",
+  context(
+    "String literal (double quoted)",
     preceded(
       char('\''),
       cut(terminated(
         // escaped(alphanumeric, '\\', one_of("\"n\\")),
         in_single_quotes,
-      char('\''))))
+        char('\''),
+      )),
+    ),
   )(input)
 }
 
@@ -665,7 +709,8 @@ fn in_double_quotes<'a, E: ParseError<&'a str>>(buf: &'a str) -> IResult<&str, C
     while let Some((_, ch)) = charit.next() {
       if ch == '\\' {
         let nch = charit.next().unwrap().1;
-        match nch { // probably useless since reinterpreted latter...
+        match nch {
+          // probably useless since reinterpreted latter...
           '\\' => res.push('\\'),
           '"' => res.push('"'),
           'a' => res.push('\x07'),
@@ -725,7 +770,8 @@ fn in_single_quotes<'a, E: ParseError<&'a str>>(buf: &'a str) -> IResult<&str, C
     while let Some((_, ch)) = charit.next() {
       if ch == '\\' {
         let nch = charit.next().unwrap().1;
-        match nch { // probably useless since reinterpreted latter...
+        match nch {
+          // probably useless since reinterpreted latter...
           '\\' => res.push('\\'),
           '\'' => res.push('\''),
           'a' => res.push('\x07'),
@@ -824,8 +870,8 @@ fn parse_uint<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
 /// * `0x000F_7A3B_DEF1`
 /// * `4_658_125_121`
 fn parse_uint<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
-  where
-    I: Clone
+where
+  I: Clone
     + Offset
     + AsBytes
     + InputIter
@@ -835,9 +881,9 @@ fn parse_uint<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
     + Slice<RangeFrom<usize>>
     + Slice<RangeTo<usize>>
     + Compare<&'static str>,
-    <I as InputIter>::Item: AsChar + Copy,
-    <I as InputTakeAtPosition>::Item: AsChar + Copy,
-    E: ParseError<I>,
+  <I as InputIter>::Item: AsChar + Copy,
+  <I as InputTakeAtPosition>::Item: AsChar + Copy,
+  E: ParseError<I>,
 {
   // map(tag_no_case("null"), |_| Literal::Null)
   /*map(
@@ -859,33 +905,39 @@ fn parse_uint<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
       tag_no_case("0b"),
       map_res(bin_digit1, |s: I| {
         let s = str::from_utf8(s.as_bytes()).unwrap().replace("_", "");
-        u32::from_str_radix(&s, 2).map(Literal::U32)
+        u32::from_str_radix(&s, 2)
+          .map(Literal::U32)
           .or(u64::from_str_radix(&s, 2).map(Literal::U64))
-      })
+      }),
     ),
     preceded(
       tag_no_case("0o"),
       map_res(oct_digit_1, |s: I| {
         let s = str::from_utf8(s.as_bytes()).unwrap().replace("_", "");
-        u32::from_str_radix(&s, 8).map(Literal::U32)
+        u32::from_str_radix(&s, 8)
+          .map(Literal::U32)
           .or(u64::from_str_radix(&s, 8).map(Literal::U64))
-      })
+      }),
     ),
     preceded(
       tag_no_case("0x"),
       map_res(hex_digit_1, |s: I| {
         let s = str::from_utf8(s.as_bytes()).unwrap().replace("_", "");
-        u32::from_str_radix(&s, 16).map(Literal::U32)
+        u32::from_str_radix(&s, 16)
+          .map(Literal::U32)
           .or(u64::from_str_radix(&s, 16).map(Literal::U64))
-      })
+      }),
     ),
-    map_res(recognize(pair(single_digit_but_0(), opt(dec_digit_1))), |s: I| {
-      let s = str::from_utf8(s.as_bytes()).unwrap()
-        .replace("_", "");
-      s.parse::<u32>().map(Literal::U32)
-        .or(s.parse::<u64>().map(Literal::U64))
-    }),
-    value(Literal::U32(0), char('0'))
+    map_res(
+      recognize(pair(single_digit_but_0(), opt(dec_digit_1))),
+      |s: I| {
+        let s = str::from_utf8(s.as_bytes()).unwrap().replace("_", "");
+        s.parse::<u32>()
+          .map(Literal::U32)
+          .or(s.parse::<u64>().map(Literal::U64))
+      },
+    ),
+    value(Literal::U32(0), char('0')),
   ))
 }
 
@@ -896,8 +948,8 @@ fn parse_uint<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
 /// * `0x000F_7A3B_DEF1`
 /// * `4_658_125_121`
 fn parse_int<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
-  where
-    I: Clone
+where
+  I: Clone
     + Offset
     + AsBytes
     + InputIter
@@ -907,31 +959,26 @@ fn parse_int<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
     + Slice<RangeFrom<usize>>
     + Slice<RangeTo<usize>>
     + Compare<&'static str>,
-    <I as InputIter>::Item: AsChar + Copy,
-    <I as InputTakeAtPosition>::Item: AsChar + Copy,
-    E: ParseError<I>,
+  <I as InputIter>::Item: AsChar + Copy,
+  <I as InputTakeAtPosition>::Item: AsChar + Copy,
+  E: ParseError<I>,
 {
   map(
     tuple((opt(tag("-")), parse_uint())),
-    |(sign, uint)| {
-      match uint {
-        Literal::U32(v) => Literal::I32(
-          if sign.is_some() {
-          -(v as i32)
-          } else {
-          v as i32
-          }
-        ),
-        Literal::U64(v) => Literal::I64(
-          if sign.is_some() {
-            -(v as i64)
-          } else {
-            v as i64
-          }
-        ),
-        _ => unreachable!()
-      }
-  })
+    |(sign, uint)| match uint {
+      Literal::U32(v) => Literal::I32(if sign.is_some() {
+        -(v as i32)
+      } else {
+        v as i32
+      }),
+      Literal::U64(v) => Literal::I64(if sign.is_some() {
+        -(v as i64)
+      } else {
+        v as i64
+      }),
+      _ => unreachable!(),
+    },
+  )
 }
 
 // We allow underscores
@@ -962,9 +1009,9 @@ fn is_dec_but_0<E: Copy + AsChar>(chr: E) -> bool {
 
 /// Parse a single digit char in 1 (inclusive) and 9 (inclusive)
 fn single_digit_but_0<I, Error: ParseError<I>>() -> impl Fn(I) -> IResult<I, char, Error>
-  where
-    I: Slice<RangeFrom<usize>> + InputIter,
-    <I as InputIter>::Item: AsChar + Copy,
+where
+  I: Slice<RangeFrom<usize>> + InputIter,
+  <I as InputIter>::Item: AsChar + Copy,
 {
   move |i: I| match (i).iter_elements().next().map(|t| {
     let b = is_dec_but_0(t);
@@ -977,9 +1024,9 @@ fn single_digit_but_0<I, Error: ParseError<I>>() -> impl Fn(I) -> IResult<I, cha
 
 /// Parse a single digit char in 0 (inclusive) and 9 (inclusive)
 fn single_digit<I, Error: ParseError<I>>() -> impl Fn(I) -> IResult<I, char, Error>
-  where
-    I: Slice<RangeFrom<usize>> + InputIter,
-    <I as InputIter>::Item: AsChar + Copy,
+where
+  I: Slice<RangeFrom<usize>> + InputIter,
+  <I as InputIter>::Item: AsChar + Copy,
 {
   move |i: I| match (i).iter_elements().next().map(|t| {
     let b = t.is_dec_digit();
@@ -992,9 +1039,9 @@ fn single_digit<I, Error: ParseError<I>>() -> impl Fn(I) -> IResult<I, char, Err
 
 /// Recognise a sequence of alt least one character containing '0', '1' or '_'
 fn bin_digit1<T, E: ParseError<T>>(input: T) -> IResult<T, T, E>
-  where
-    T: InputTakeAtPosition,
-    <T as InputTakeAtPosition>::Item: AsChar + Copy,
+where
+  T: InputTakeAtPosition,
+  <T as InputTakeAtPosition>::Item: AsChar + Copy,
 {
   input.split_at_position1_complete(|item| !is_bin(item.as_char()), ErrorKind::OctDigit)
 }
@@ -1002,9 +1049,9 @@ fn bin_digit1<T, E: ParseError<T>>(input: T) -> IResult<T, T, E>
 /// Copy of [oct_digit1](https://docs.rs/nom/6.0.0-alpha1/src/nom/character/complete.rs.html#504-530)
 /// but allowing for underscores.
 fn oct_digit_1<T, E: ParseError<T>>(input: T) -> IResult<T, T, E>
-  where
-    T: InputTakeAtPosition,
-    <T as InputTakeAtPosition>::Item: AsChar + Copy,
+where
+  T: InputTakeAtPosition,
+  <T as InputTakeAtPosition>::Item: AsChar + Copy,
 {
   input.split_at_position1_complete(|item| !is_oct(item.as_char()), ErrorKind::OctDigit)
 }
@@ -1012,9 +1059,9 @@ fn oct_digit_1<T, E: ParseError<T>>(input: T) -> IResult<T, T, E>
 /// Copy of [hex_digit1](https://docs.rs/nom/6.0.0-alpha1/src/nom/character/complete.rs.html#448-474)
 /// but allowing for underscores.
 fn hex_digit_1<T, E: ParseError<T>>(input: T) -> IResult<T, T, E>
-  where
-    T: InputTakeAtPosition,
-    <T as InputTakeAtPosition>::Item: AsChar + Copy,
+where
+  T: InputTakeAtPosition,
+  <T as InputTakeAtPosition>::Item: AsChar + Copy,
 {
   input.split_at_position1_complete(|item| !is_hex(item), ErrorKind::HexDigit)
 }
@@ -1022,9 +1069,9 @@ fn hex_digit_1<T, E: ParseError<T>>(input: T) -> IResult<T, T, E>
 /// Copy of [digit1](https://docs.rs/nom/6.0.0-alpha1/src/nom/character/complete.rs.html#394-420)
 /// but allowing for underscores.
 fn dec_digit_1<T, E: ParseError<T>>(input: T) -> IResult<T, T, E>
-  where
-    T: InputTakeAtPosition,
-    <T as InputTakeAtPosition>::Item: AsChar + Copy,
+where
+  T: InputTakeAtPosition,
+  <T as InputTakeAtPosition>::Item: AsChar + Copy,
 {
   input.split_at_position1_complete(|item| !is_dec(item), ErrorKind::HexDigit)
 }
@@ -1032,9 +1079,9 @@ fn dec_digit_1<T, E: ParseError<T>>(input: T) -> IResult<T, T, E>
 /// Copy of [digit0](https://docs.rs/nom/6.0.0-alpha1/src/nom/character/complete.rs.html#365-392)
 /// but allowing for underscores.
 fn dec_digit_0<T, E: ParseError<T>>(input: T) -> IResult<T, T, E>
-  where
-    T: InputTakeAtPosition,
-    <T as InputTakeAtPosition>::Item: AsChar + Copy,
+where
+  T: InputTakeAtPosition,
+  <T as InputTakeAtPosition>::Item: AsChar + Copy,
 {
   input.split_at_position_complete(|item| !is_dec(item))
 }
@@ -1042,8 +1089,8 @@ fn dec_digit_0<T, E: ParseError<T>>(input: T) -> IResult<T, T, E>
 /// Parse a float using either the decimal notation (e.g. -10.25) or the scientific notation
 ///(e.g. -5.632e+0.3).
 fn parse_float<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
-  where
-    I: Clone
+where
+  I: Clone
     + Offset
     + AsBytes
     + InputIter
@@ -1053,21 +1100,17 @@ fn parse_float<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
     + Slice<RangeFrom<usize>>
     + Slice<RangeTo<usize>>
     + Compare<&'static str>,
-    <I as InputIter>::Item: AsChar + Copy,
-    <I as InputTakeAtPosition>::Item: AsChar + Copy,
-    E: ParseError<I>,
+  <I as InputIter>::Item: AsChar + Copy,
+  <I as InputTakeAtPosition>::Item: AsChar + Copy,
+  E: ParseError<I>,
 {
-  alt((
-    parse_sci_float(),
-    parse_dec_float()
-  ))
+  alt((parse_sci_float(), parse_dec_float()))
 }
 
-
 // dec_float: [+-]?[0-9]+.[0-9]*
-fn parse_dec_float<I, E>() -> impl Fn(I) -> IResult<I,  Literal, E>
-  where
-    I: Clone
+fn parse_dec_float<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
+where
+  I: Clone
     + Offset
     + AsBytes
     + InputIter
@@ -1077,26 +1120,27 @@ fn parse_dec_float<I, E>() -> impl Fn(I) -> IResult<I,  Literal, E>
     + Slice<RangeFrom<usize>>
     + Slice<RangeTo<usize>>
     + Compare<&'static str>,
-    <I as InputIter>::Item: AsChar + Copy,
-    <I as InputTakeAtPosition>::Item: AsChar + Copy,
-    E: ParseError<I>,
+  <I as InputIter>::Item: AsChar + Copy,
+  <I as InputTakeAtPosition>::Item: AsChar + Copy,
+  E: ParseError<I>,
 {
   map_res(
-    recognize(
-      tuple((
-        opt(alt((char('+'), char('-')))),
-        alt((
-          recognize(pair(single_digit_but_0(), dec_digit_0)),
-          recognize(char('0'))
-        )),
-        char('.'),
-        dec_digit_1,
-      ))
-    ),
-    |s: I| str::from_utf8(s.as_bytes()).unwrap()
-      .replace("_", "")
-      .parse::<f64>()
-      .map(Literal::F64)
+    recognize(tuple((
+      opt(alt((char('+'), char('-')))),
+      alt((
+        recognize(pair(single_digit_but_0(), dec_digit_0)),
+        recognize(char('0')),
+      )),
+      char('.'),
+      dec_digit_1,
+    ))),
+    |s: I| {
+      str::from_utf8(s.as_bytes())
+        .unwrap()
+        .replace("_", "")
+        .parse::<f64>()
+        .map(Literal::F64)
+    },
   )
 }
 
@@ -1152,12 +1196,11 @@ fn parse_dec_float<I, E>() -> impl Fn(I) -> IResult<I,  Literal, E>
   )
 }*/
 
-
 // sci_float: [+-]?[0-9].[0-9]+[eE][+-]?[0-9]+
 // To be tested first (not to be limited to dec_float)
-fn parse_sci_float<I, E>() -> impl Fn(I) -> IResult<I,  Literal, E>
-  where
-    I: Clone
+fn parse_sci_float<I, E>() -> impl Fn(I) -> IResult<I, Literal, E>
+where
+  I: Clone
     + Offset
     + AsBytes
     + InputIter
@@ -1167,27 +1210,28 @@ fn parse_sci_float<I, E>() -> impl Fn(I) -> IResult<I,  Literal, E>
     + Slice<RangeFrom<usize>>
     + Slice<RangeTo<usize>>
     + Compare<&'static str>,
-    <I as InputIter>::Item: AsChar + Copy,
-    <I as InputTakeAtPosition>::Item: AsChar + Copy,
-    E: ParseError<I>,
+  <I as InputIter>::Item: AsChar + Copy,
+  <I as InputTakeAtPosition>::Item: AsChar + Copy,
+  E: ParseError<I>,
 {
   map_res(
-    recognize(
-      tuple((
-        opt(alt((char('+'), char('-')))),
-        single_digit(), // use "opt" here to support .124e-45 notation (i.e. optional leading 0)
-        char('.'),
-        dec_digit_1,
-        tag_no_case("e"),
-        opt(alt((char('+'), char('-')))),
-        // opt(one_of("+-")),
-        dec_digit_1
-      ))
-    ),
-    |s: I| str::from_utf8(s.as_bytes()).unwrap()
-      .replace("_", "")
-      .parse::<f64>()
-      .map(Literal::F64)
+    recognize(tuple((
+      opt(alt((char('+'), char('-')))),
+      single_digit(), // use "opt" here to support .124e-45 notation (i.e. optional leading 0)
+      char('.'),
+      dec_digit_1,
+      tag_no_case("e"),
+      opt(alt((char('+'), char('-')))),
+      // opt(one_of("+-")),
+      dec_digit_1,
+    ))),
+    |s: I| {
+      str::from_utf8(s.as_bytes())
+        .unwrap()
+        .replace("_", "")
+        .parse::<f64>()
+        .map(Literal::F64)
+    },
   )
 }
 
@@ -1200,7 +1244,6 @@ pub fn parse_uint_noz<T>(buff: &[u8]) -> IResult<&[u8], Result<T, ParseIntError>
     |bytes| str::from_utf8(bytes).unwrap().parse::<T>()
   )(buff)
 }*/
-
 
 /*
 bool: true/false (usefull?)
@@ -1234,152 +1277,482 @@ mod tests {
   #[test]
   fn test_literals_1b1() {
     // Null
-    assert_eq!(parse_null::<_, VerboseError<_>>()(r#"null"#), Ok(("", Literal::Null)));
-    assert_eq!(parse_null::<_, VerboseError<_>>()(r#"NULL"#), Ok(("", Literal::Null)));
+    assert_eq!(
+      parse_null::<_, VerboseError<_>>()(r#"null"#),
+      Ok(("", Literal::Null))
+    );
+    assert_eq!(
+      parse_null::<_, VerboseError<_>>()(r#"NULL"#),
+      Ok(("", Literal::Null))
+    );
     assert!(parse_null::<_, VerboseError<_>>()(r#"NLUL"#).is_err());
     // Boolean
-    assert_eq!(parse_bool::<_, VerboseError<_>>()(r#"true"#), Ok(("", Literal::Bool(true))));
-    assert_eq!(parse_bool::<_, VerboseError<_>>()(r#"TRUE"#), Ok(("", Literal::Bool(true))));
-    assert_eq!(parse_bool::<_, VerboseError<_>>()(r#"false"#), Ok(("", Literal::Bool(false))));
-    assert_eq!(parse_bool::<_, VerboseError<_>>()(r#"FALSE"#), Ok(("", Literal::Bool(false))));
+    assert_eq!(
+      parse_bool::<_, VerboseError<_>>()(r#"true"#),
+      Ok(("", Literal::Bool(true)))
+    );
+    assert_eq!(
+      parse_bool::<_, VerboseError<_>>()(r#"TRUE"#),
+      Ok(("", Literal::Bool(true)))
+    );
+    assert_eq!(
+      parse_bool::<_, VerboseError<_>>()(r#"false"#),
+      Ok(("", Literal::Bool(false)))
+    );
+    assert_eq!(
+      parse_bool::<_, VerboseError<_>>()(r#"FALSE"#),
+      Ok(("", Literal::Bool(false)))
+    );
     assert!(parse_bool::<_, VerboseError<_>>()(r#"FLASE"#).is_err());
     // Char
-    assert_eq!(parse_char::<_, VerboseError<_>>()(r#"'a'"#), Ok(("", Literal::Char('a'))));
-    assert_eq!(parse_char::<_, VerboseError<_>>()(r#"'A'"#), Ok(("", Literal::Char('A'))));
-    assert_eq!(parse_char::<_, VerboseError<_>>()(r#"' '"#), Ok(("", Literal::Char(' '))));
-    assert_eq!(parse_char::<_, VerboseError<_>>()(r#"'0'"#), Ok(("", Literal::Char('0'))));
-    assert_eq!(parse_char::<_, VerboseError<_>>()(r#"'\n'"#), Ok(("", Literal::Char('\n'))));
-    assert_eq!(parse_char::<_, VerboseError<_>>()(r#"'\r'"#), Ok(("", Literal::Char('\r'))));
-    assert_eq!(parse_char::<_, VerboseError<_>>()(r#"'\0'"#), Ok(("", Literal::Char('\0'))));
-    assert_eq!(parse_char::<_, VerboseError<_>>()(r#"'\\'"#), Ok(("", Literal::Char('\\'))));
-    assert_eq!(parse_char::<_, VerboseError<_>>()(r#"'\''"#), Ok(("", Literal::Char('\''))));
-    assert_eq!(parse_char::<_, VerboseError<_>>()(r#"'\a'"#), Ok(("", Literal::Char('\x07'))));
-    assert_eq!(parse_char::<_, VerboseError<_>>()(r#"'\b'"#), Ok(("", Literal::Char('\x08'))));
-    assert_eq!(parse_char::<_, VerboseError<_>>()(r#"'\v'"#), Ok(("", Literal::Char('\x11'))));
-    assert_eq!(parse_char::<_, VerboseError<_>>()(r#"'\f'"#), Ok(("", Literal::Char('\x12'))));
-    assert_eq!(parse_char::<_, VerboseError<_>>()(r#"'é'"#), Ok(("", Literal::Char('é'))));
-    assert_eq!(parse_char::<_, VerboseError<_>>()(r#"'💗'"#), Ok(("", Literal::Char('💗'))));
+    assert_eq!(
+      parse_char::<_, VerboseError<_>>()(r#"'a'"#),
+      Ok(("", Literal::Char('a')))
+    );
+    assert_eq!(
+      parse_char::<_, VerboseError<_>>()(r#"'A'"#),
+      Ok(("", Literal::Char('A')))
+    );
+    assert_eq!(
+      parse_char::<_, VerboseError<_>>()(r#"' '"#),
+      Ok(("", Literal::Char(' ')))
+    );
+    assert_eq!(
+      parse_char::<_, VerboseError<_>>()(r#"'0'"#),
+      Ok(("", Literal::Char('0')))
+    );
+    assert_eq!(
+      parse_char::<_, VerboseError<_>>()(r#"'\n'"#),
+      Ok(("", Literal::Char('\n')))
+    );
+    assert_eq!(
+      parse_char::<_, VerboseError<_>>()(r#"'\r'"#),
+      Ok(("", Literal::Char('\r')))
+    );
+    assert_eq!(
+      parse_char::<_, VerboseError<_>>()(r#"'\0'"#),
+      Ok(("", Literal::Char('\0')))
+    );
+    assert_eq!(
+      parse_char::<_, VerboseError<_>>()(r#"'\\'"#),
+      Ok(("", Literal::Char('\\')))
+    );
+    assert_eq!(
+      parse_char::<_, VerboseError<_>>()(r#"'\''"#),
+      Ok(("", Literal::Char('\'')))
+    );
+    assert_eq!(
+      parse_char::<_, VerboseError<_>>()(r#"'\a'"#),
+      Ok(("", Literal::Char('\x07')))
+    );
+    assert_eq!(
+      parse_char::<_, VerboseError<_>>()(r#"'\b'"#),
+      Ok(("", Literal::Char('\x08')))
+    );
+    assert_eq!(
+      parse_char::<_, VerboseError<_>>()(r#"'\v'"#),
+      Ok(("", Literal::Char('\x11')))
+    );
+    assert_eq!(
+      parse_char::<_, VerboseError<_>>()(r#"'\f'"#),
+      Ok(("", Literal::Char('\x12')))
+    );
+    assert_eq!(
+      parse_char::<_, VerboseError<_>>()(r#"'é'"#),
+      Ok(("", Literal::Char('é')))
+    );
+    assert_eq!(
+      parse_char::<_, VerboseError<_>>()(r#"'💗'"#),
+      Ok(("", Literal::Char('💗')))
+    );
     // Uint
     // - 21
-    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"0b0011_1111"#), Ok(("", Literal::U32(63))));
-    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"0o00_77"#), Ok(("", Literal::U32(63))));
-    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"0x00_3F"#), Ok(("", Literal::U32(63))));
-    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"63"#), Ok(("", Literal::U32(63))));
-    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"0"#), Ok(("", Literal::U32(0))));
-    assert_eq!(parse_uint::<_, VerboseError<_>>()(r#"063"#), Ok(("63", Literal::U32(0))));
+    assert_eq!(
+      parse_uint::<_, VerboseError<_>>()(r#"0b0011_1111"#),
+      Ok(("", Literal::U32(63)))
+    );
+    assert_eq!(
+      parse_uint::<_, VerboseError<_>>()(r#"0o00_77"#),
+      Ok(("", Literal::U32(63)))
+    );
+    assert_eq!(
+      parse_uint::<_, VerboseError<_>>()(r#"0x00_3F"#),
+      Ok(("", Literal::U32(63)))
+    );
+    assert_eq!(
+      parse_uint::<_, VerboseError<_>>()(r#"63"#),
+      Ok(("", Literal::U32(63)))
+    );
+    assert_eq!(
+      parse_uint::<_, VerboseError<_>>()(r#"0"#),
+      Ok(("", Literal::U32(0)))
+    );
+    assert_eq!(
+      parse_uint::<_, VerboseError<_>>()(r#"063"#),
+      Ok(("63", Literal::U32(0)))
+    );
     // - 64
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0xF_FFFF_FFFF"#), Ok(("", Literal::U64(0x0000_0000F_FFFF_FFFF))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"5_000_000_000"#), Ok(("", Literal::U64(5_000_000_000))));
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"0xF_FFFF_FFFF"#),
+      Ok(("", Literal::U64(0x0000_0000F_FFFF_FFFF)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"5_000_000_000"#),
+      Ok(("", Literal::U64(5_000_000_000)))
+    );
     // Int
     // - 32
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"0b0011_1111"#), Ok(("", Literal::I32(63))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"0o00_77"#), Ok(("", Literal::I32(63))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"0x00_3F"#), Ok(("", Literal::I32(63))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"63"#), Ok(("", Literal::I32(63))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"0"#), Ok(("", Literal::I32(0))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"063"#), Ok(("63", Literal::I32(0))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-0b0011_1111"#), Ok(("", Literal::I32(-63))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-0o00_77"#), Ok(("", Literal::I32(-63))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-0x00_3F"#), Ok(("", Literal::I32(-63))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-63"#), Ok(("", Literal::I32(-63))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-0"#), Ok(("", Literal::I32(0))));
-    assert_eq!(parse_int::<_, VerboseError<_>>()(r#"-063"#), Ok(("63", Literal::I32(0))));
+    assert_eq!(
+      parse_int::<_, VerboseError<_>>()(r#"0b0011_1111"#),
+      Ok(("", Literal::I32(63)))
+    );
+    assert_eq!(
+      parse_int::<_, VerboseError<_>>()(r#"0o00_77"#),
+      Ok(("", Literal::I32(63)))
+    );
+    assert_eq!(
+      parse_int::<_, VerboseError<_>>()(r#"0x00_3F"#),
+      Ok(("", Literal::I32(63)))
+    );
+    assert_eq!(
+      parse_int::<_, VerboseError<_>>()(r#"63"#),
+      Ok(("", Literal::I32(63)))
+    );
+    assert_eq!(
+      parse_int::<_, VerboseError<_>>()(r#"0"#),
+      Ok(("", Literal::I32(0)))
+    );
+    assert_eq!(
+      parse_int::<_, VerboseError<_>>()(r#"063"#),
+      Ok(("63", Literal::I32(0)))
+    );
+    assert_eq!(
+      parse_int::<_, VerboseError<_>>()(r#"-0b0011_1111"#),
+      Ok(("", Literal::I32(-63)))
+    );
+    assert_eq!(
+      parse_int::<_, VerboseError<_>>()(r#"-0o00_77"#),
+      Ok(("", Literal::I32(-63)))
+    );
+    assert_eq!(
+      parse_int::<_, VerboseError<_>>()(r#"-0x00_3F"#),
+      Ok(("", Literal::I32(-63)))
+    );
+    assert_eq!(
+      parse_int::<_, VerboseError<_>>()(r#"-63"#),
+      Ok(("", Literal::I32(-63)))
+    );
+    assert_eq!(
+      parse_int::<_, VerboseError<_>>()(r#"-0"#),
+      Ok(("", Literal::I32(0)))
+    );
+    assert_eq!(
+      parse_int::<_, VerboseError<_>>()(r#"-063"#),
+      Ok(("63", Literal::I32(0)))
+    );
     // - 64
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0xF_FFFF_FFFF"#), Ok(("", Literal::I64(-0x0000_0000F_FFFF_FFFF))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-5_000_000_000"#), Ok(("", Literal::I64(-5_000_000_000))));
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"-0xF_FFFF_FFFF"#),
+      Ok(("", Literal::I64(-0x0000_0000F_FFFF_FFFF)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"-5_000_000_000"#),
+      Ok(("", Literal::I64(-5_000_000_000)))
+    );
     // Float
     // -scientific floats
-    assert_eq!(parse_sci_float::<_, VerboseError<_>>()(r#"-0.123_45e+05"#), Ok(("", Literal::F64(-12345.0))));
-    assert_eq!(parse_sci_float::<_, VerboseError<_>>()(r#"+0._123_45E+1"#), Ok(("", Literal::F64(1.2345))));
+    assert_eq!(
+      parse_sci_float::<_, VerboseError<_>>()(r#"-0.123_45e+05"#),
+      Ok(("", Literal::F64(-12345.0)))
+    );
+    assert_eq!(
+      parse_sci_float::<_, VerboseError<_>>()(r#"+0._123_45E+1"#),
+      Ok(("", Literal::F64(1.2345)))
+    );
     // regular decimal floats
-    assert_eq!(parse_dec_float::<_, VerboseError<_>>()(r#"-123.450"#), Ok(("", Literal::F64(-123.45))));
-    assert_eq!(parse_dec_float::<_, VerboseError<_>>()(r#"+0.123_450"#), Ok(("", Literal::F64(0.12345))));
+    assert_eq!(
+      parse_dec_float::<_, VerboseError<_>>()(r#"-123.450"#),
+      Ok(("", Literal::F64(-123.45)))
+    );
+    assert_eq!(
+      parse_dec_float::<_, VerboseError<_>>()(r#"+0.123_450"#),
+      Ok(("", Literal::F64(0.12345)))
+    );
     // -general
-    assert_eq!(parse_float::<_, VerboseError<_>>()(r#"-0.123_45e+05"#), Ok(("", Literal::F64(-12345.0))));
-    assert_eq!(parse_float::<_, VerboseError<_>>()(r#"+0._123_45E+1"#), Ok(("", Literal::F64(1.2345))));
-    assert_eq!(parse_float::<_, VerboseError<_>>()(r#"-123.450"#), Ok(("", Literal::F64(-123.45))));
-    assert_eq!(parse_float::<_, VerboseError<_>>()(r#"+0.123_450"#), Ok(("", Literal::F64(0.12345))));
-    assert_eq!(parse_float::<_, VerboseError<_>>()(r#"0.1"#), Ok(("", Literal::F64(0.1))));
-    assert_eq!(parse_float::<_, VerboseError<_>>()(r#"1.0"#), Ok(("", Literal::F64(1.0))));
+    assert_eq!(
+      parse_float::<_, VerboseError<_>>()(r#"-0.123_45e+05"#),
+      Ok(("", Literal::F64(-12345.0)))
+    );
+    assert_eq!(
+      parse_float::<_, VerboseError<_>>()(r#"+0._123_45E+1"#),
+      Ok(("", Literal::F64(1.2345)))
+    );
+    assert_eq!(
+      parse_float::<_, VerboseError<_>>()(r#"-123.450"#),
+      Ok(("", Literal::F64(-123.45)))
+    );
+    assert_eq!(
+      parse_float::<_, VerboseError<_>>()(r#"+0.123_450"#),
+      Ok(("", Literal::F64(0.12345)))
+    );
+    assert_eq!(
+      parse_float::<_, VerboseError<_>>()(r#"0.1"#),
+      Ok(("", Literal::F64(0.1)))
+    );
+    assert_eq!(
+      parse_float::<_, VerboseError<_>>()(r#"1.0"#),
+      Ok(("", Literal::F64(1.0)))
+    );
     // String
     // - regular string
-    assert_eq!(parse_string::<VerboseError<_>>(r#""Toto""#), Ok(("", Literal::String("Toto".into()))));
-    assert_eq!(parse_string::<VerboseError<_>>(r#""\"Toto\"""#), Ok(("", Literal::String("\"Toto\"".into()))));
-    assert_eq!(parse_string::<VerboseError<_>>(r#""""#), Ok(("", Literal::String("".into()))));
+    assert_eq!(
+      parse_string::<VerboseError<_>>(r#""Toto""#),
+      Ok(("", Literal::String("Toto".into())))
+    );
+    assert_eq!(
+      parse_string::<VerboseError<_>>(r#""\"Toto\"""#),
+      Ok(("", Literal::String("\"Toto\"".into())))
+    );
+    assert_eq!(
+      parse_string::<VerboseError<_>>(r#""""#),
+      Ok(("", Literal::String("".into())))
+    );
   }
 
   #[test]
   fn test_literals() {
     // Null
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"null"#), Ok(("", Literal::Null)));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"NULL"#), Ok(("", Literal::Null)));
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"null"#),
+      Ok(("", Literal::Null))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"NULL"#),
+      Ok(("", Literal::Null))
+    );
     assert!(parse_literal::<VerboseError<_>>(r#"NLUL"#).is_err());
     // Boolean
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"true"#), Ok(("", Literal::Bool(true))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"TRUE"#), Ok(("", Literal::Bool(true))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"false"#), Ok(("", Literal::Bool(false))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"FALSE"#), Ok(("", Literal::Bool(false))));
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"true"#),
+      Ok(("", Literal::Bool(true)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"TRUE"#),
+      Ok(("", Literal::Bool(true)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"false"#),
+      Ok(("", Literal::Bool(false)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"FALSE"#),
+      Ok(("", Literal::Bool(false)))
+    );
     assert!(parse_literal::<VerboseError<_>>(r#"FLASE"#).is_err());
     // Char
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"'a'"#), Ok(("", Literal::Char('a'))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"'A'"#), Ok(("", Literal::Char('A'))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"' '"#), Ok(("", Literal::Char(' '))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"'0'"#), Ok(("", Literal::Char('0'))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"'\n'"#), Ok(("", Literal::Char('\n'))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"'\r'"#), Ok(("", Literal::Char('\r'))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"'\0'"#), Ok(("", Literal::Char('\0'))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"'\\'"#), Ok(("", Literal::Char('\\'))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"'\''"#), Ok(("", Literal::Char('\''))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"'\a'"#), Ok(("", Literal::Char('\x07'))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"'\b'"#), Ok(("", Literal::Char('\x08'))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"'\v'"#), Ok(("", Literal::Char('\x11'))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"'\f'"#), Ok(("", Literal::Char('\x12'))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"'é'"#), Ok(("", Literal::Char('é'))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"'💗'"#), Ok(("", Literal::Char('💗'))));
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"'a'"#),
+      Ok(("", Literal::Char('a')))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"'A'"#),
+      Ok(("", Literal::Char('A')))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"' '"#),
+      Ok(("", Literal::Char(' ')))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"'0'"#),
+      Ok(("", Literal::Char('0')))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"'\n'"#),
+      Ok(("", Literal::Char('\n')))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"'\r'"#),
+      Ok(("", Literal::Char('\r')))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"'\0'"#),
+      Ok(("", Literal::Char('\0')))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"'\\'"#),
+      Ok(("", Literal::Char('\\')))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"'\''"#),
+      Ok(("", Literal::Char('\'')))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"'\a'"#),
+      Ok(("", Literal::Char('\x07')))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"'\b'"#),
+      Ok(("", Literal::Char('\x08')))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"'\v'"#),
+      Ok(("", Literal::Char('\x11')))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"'\f'"#),
+      Ok(("", Literal::Char('\x12')))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"'é'"#),
+      Ok(("", Literal::Char('é')))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"'💗'"#),
+      Ok(("", Literal::Char('💗')))
+    );
     // Uint
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0b0011_1111"#), Ok(("", Literal::U32(63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0o00_77"#), Ok(("", Literal::U32(63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0x00_3F"#), Ok(("", Literal::U32(63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"63"#), Ok(("", Literal::U32(63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0"#), Ok(("", Literal::U32(0))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"063"#), Ok(("63", Literal::U32(0))));
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"0b0011_1111"#),
+      Ok(("", Literal::U32(63)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"0o00_77"#),
+      Ok(("", Literal::U32(63)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"0x00_3F"#),
+      Ok(("", Literal::U32(63)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"63"#),
+      Ok(("", Literal::U32(63)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"0"#),
+      Ok(("", Literal::U32(0)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"063"#),
+      Ok(("63", Literal::U32(0)))
+    );
     // Int
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0b0011_1111"#), Ok(("", Literal::U32(63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0o00_77"#), Ok(("", Literal::U32(63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0x00_3F"#), Ok(("", Literal::U32(63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"63"#), Ok(("", Literal::U32(63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0"#), Ok(("", Literal::U32(0))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"063"#), Ok(("63", Literal::U32(0))));
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"0b0011_1111"#),
+      Ok(("", Literal::U32(63)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"0o00_77"#),
+      Ok(("", Literal::U32(63)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"0x00_3F"#),
+      Ok(("", Literal::U32(63)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"63"#),
+      Ok(("", Literal::U32(63)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"0"#),
+      Ok(("", Literal::U32(0)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"063"#),
+      Ok(("63", Literal::U32(0)))
+    );
 
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0xF_FFFF_FFFF"#), Ok(("", Literal::U64(0x0000_0000F_FFFF_FFFF))));
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"0xF_FFFF_FFFF"#),
+      Ok(("", Literal::U64(0x0000_0000F_FFFF_FFFF)))
+    );
 
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0b0011_1111"#), Ok(("", Literal::I32(-63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0o00_77"#), Ok(("", Literal::I32(-63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0x00_3F"#), Ok(("", Literal::I32(-63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-63"#), Ok(("", Literal::I32(-63))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0"#), Ok(("", Literal::I32(0))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-063"#), Ok(("63", Literal::I32(0))));
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"-0b0011_1111"#),
+      Ok(("", Literal::I32(-63)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"-0o00_77"#),
+      Ok(("", Literal::I32(-63)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"-0x00_3F"#),
+      Ok(("", Literal::I32(-63)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"-63"#),
+      Ok(("", Literal::I32(-63)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"-0"#),
+      Ok(("", Literal::I32(0)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"-063"#),
+      Ok(("63", Literal::I32(0)))
+    );
 
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0xF_FFFF_FFFF"#), Ok(("", Literal::I64(-0x0000_0000F_FFFF_FFFF))));
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"-0xF_FFFF_FFFF"#),
+      Ok(("", Literal::I64(-0x0000_0000F_FFFF_FFFF)))
+    );
 
     // Float
     // -scientific floats
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0.123_45e+05"#), Ok(("", Literal::F64(-12345.0))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"+0._123_45E+1"#), Ok(("", Literal::F64(1.2345))));
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"-0.123_45e+05"#),
+      Ok(("", Literal::F64(-12345.0)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"+0._123_45E+1"#),
+      Ok(("", Literal::F64(1.2345)))
+    );
     // regular decimal floats
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-123.450"#), Ok(("", Literal::F64(-123.45))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"+0.123_450"#), Ok(("", Literal::F64(0.12345))));
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"-123.450"#),
+      Ok(("", Literal::F64(-123.45)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"+0.123_450"#),
+      Ok(("", Literal::F64(0.12345)))
+    );
     // -general
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-0.123_45e+05"#), Ok(("", Literal::F64(-12345.0))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"+0._123_45E+1"#), Ok(("", Literal::F64(1.2345))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"-123.450"#), Ok(("", Literal::F64(-123.45))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"+0.123_450"#), Ok(("", Literal::F64(0.12345))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"0.1"#), Ok(("", Literal::F64(0.1))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#"1.0"#), Ok(("", Literal::F64(1.0))));
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"-0.123_45e+05"#),
+      Ok(("", Literal::F64(-12345.0)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"+0._123_45E+1"#),
+      Ok(("", Literal::F64(1.2345)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"-123.450"#),
+      Ok(("", Literal::F64(-123.45)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"+0.123_450"#),
+      Ok(("", Literal::F64(0.12345)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"0.1"#),
+      Ok(("", Literal::F64(0.1)))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#"1.0"#),
+      Ok(("", Literal::F64(1.0)))
+    );
     // String
     // - regular string
-    assert_eq!(parse_literal::<VerboseError<_>>(r#""Toto""#), Ok(("", Literal::String("Toto".into()))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#""\"Toto\"""#), Ok(("", Literal::String("\"Toto\"".into()))));
-    assert_eq!(parse_literal::<VerboseError<_>>(r#""""#), Ok(("", Literal::String("".into()))));
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#""Toto""#),
+      Ok(("", Literal::String("Toto".into())))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#""\"Toto\"""#),
+      Ok(("", Literal::String("\"Toto\"".into())))
+    );
+    assert_eq!(
+      parse_literal::<VerboseError<_>>(r#""""#),
+      Ok(("", Literal::String("".into())))
+    );
   }
 }

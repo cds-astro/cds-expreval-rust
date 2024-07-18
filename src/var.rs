@@ -1,15 +1,14 @@
-use nom::branch::alt;
-use nom::bytes::complete::tag;
-use nom::character::complete::char;
-use nom::character::complete::digit1;
-use nom::combinator::{cut, map, map_res};
-use nom::error::{context, ErrorKind, ParseError};
-use nom::sequence::{delimited, preceded};
-use nom::{AsChar, IResult, InputTakeAtPosition};
+use std::{borrow::Cow, num::ParseIntError, str::FromStr};
 
-use std::borrow::Cow;
-use std::num::ParseIntError;
-use std::str::FromStr;
+use nom::{
+  branch::alt,
+  bytes::complete::tag,
+  character::complete::{char, digit1},
+  combinator::{cut, map, map_res},
+  error::{context, ErrorKind, ParseError},
+  sequence::{delimited, preceded},
+  AsChar, IResult, InputTakeAtPosition,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Variable<'a> {

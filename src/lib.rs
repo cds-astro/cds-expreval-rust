@@ -18,46 +18,51 @@
 //! * easy (and hence fast) to parse
 //! * functional logic => also fast to execute
 
-use std::str;
-use std::rc::Rc;
-use std::cell::Cell;
+use std::{cell::Cell, rc::Rc, str};
 
-use nom::IResult;
-use nom::branch::alt;
-use nom::character::complete::{char, space0};
-use nom::combinator::map;
-use nom::error::{ParseError, VerboseError, convert_error};
-use nom::multi::many1;
-use nom::sequence::{delimited, tuple};
+use nom::{
+  branch::alt,
+  bytes::complete::tag_no_case,
+  character::complete::{char, space0},
+  combinator::map,
+  error::{convert_error, ParseError, VerboseError},
+  multi::many1,
+  sequence::{delimited, tuple},
+  IResult,
+};
 
-pub mod fieldtype;
-pub mod literal;
-pub mod table;
-pub mod compiled;
-pub mod var;
-mod func;
-mod cast;
-mod var_func;
+mod arithmetic_op;
+mod bitwise_op;
 mod branch;
+mod cast;
+pub mod compiled;
+pub mod fieldtype;
+mod fmt;
+mod func;
+pub mod literal;
 mod logical_op;
 mod relational_op;
-mod bitwise_op;
-mod arithmetic_op;
-mod fmt;
+pub mod table;
+pub mod var;
+mod var_func;
 
-use self::literal::Literal;
-use self::var::{Variable, parse_sql_colname};
-use self::func::Func;
-use self::cast::Cast;
-use self::var_func::{VarFunc, VarFuncImpl};
-use self::branch::Branch;
-use self::logical_op::{UnaryLogicalOperator, LogicalOperator};
-use self::relational_op::{RelationalOperator, UnaryRelationalOperator};
-use self::arithmetic_op::{UnaryArithmeticOperator, ArithmeticOperator, parse_arithmetic_op};
-use crate::table::{Table, TableExp};
-use crate::compiled::{Node, compile};
-use nom::bytes::complete::tag_no_case;
-use crate::bitwise_op::BitOperator;
+use crate::{
+  bitwise_op::BitOperator,
+  compiled::{compile, Node},
+  table::{Table, TableExp},
+};
+
+use self::{
+  arithmetic_op::{parse_arithmetic_op, ArithmeticOperator, UnaryArithmeticOperator},
+  branch::Branch,
+  cast::Cast,
+  func::Func,
+  literal::Literal,
+  logical_op::{LogicalOperator, UnaryLogicalOperator},
+  relational_op::{RelationalOperator, UnaryRelationalOperator},
+  var::{parse_sql_colname, Variable},
+  var_func::{VarFunc, VarFuncImpl},
+};
 
 /*
 pub fn parse_bool_exp(expr: &str, schema: &TupleSchema) -> Result<ParsedBooleanExpr, Error> {
@@ -78,7 +83,6 @@ pub fn parse_bool_exp(expr: &str, schema: &TupleSchema) -> Result<ParsedBooleanE
 // * https://bytecodealliance.github.io/lucet/lucet-runtime.html
 // * https://www.fastly.com/blog/announcing-lucet-fastly-native-webassembly-compiler-runtime
 // http://adventures.michaelfbryan.com/posts/plugins-in-rust/
-
 
 // TODO: Add cast/aggregation?/in?
 
@@ -123,9 +127,9 @@ pub enum Token<'a> {
   ArithmeticOperator(ArithmeticOperator),
   BitOperator(BitOperator),
   // Delimiteurs
-  Coma,         // ',' only used in mutli-valued function
-  LeftParen,    // '('
-  RightParen,   // ')'
+  Coma,       // ',' only used in mutli-valued function
+  LeftParen,  // '('
+  RightParen, // ')'
   // Ternary operator elements
   QuestionMark, // '?'
   Colon,        // ':'
@@ -140,7 +144,9 @@ pub enum Token<'a> {
 
 impl<'a> Token<'a> {
   pub fn lex_parse<E>(input: &'a str) -> IResult<&'a str, Vec<Token<'a>>, E>
-    where E: ParseError<&'a str> {
+  where
+    E: ParseError<&'a str>,
+  {
     // '-' and '+' can be:
     //   - a uniray minus (or part of a literal)
     //   - a binary subtract
@@ -160,88 +166,89 @@ impl<'a> Token<'a> {
     let uref11 = unary.clone();
     let uref12 = unary.clone();
     let uref13 = unary.clone();
-    many1(
-      delimited(
-          space0,
-          alt((
-          /*value(Token::LeftParen, char('(')),
-          value(Token::RightParen, char(')')),
-          value(Token::Coma, char(',')),*/
-          map(char('('), move |_| {
-            uref1.set(true);
-            Token::LeftParen
-          }),
-          // Consider the cast function like a single left parenthesis
-          // since its content is (VAR AS TYPE) 
-          map(tuple((tag_no_case("CAST"), space0, char('('))), move |_| {
-            uref11.set(true);
-            Token::LeftParen
-          }),
-          map(char(')'), move |_| {
-            uref2.set(false);
-            Token::RightParen
-          }),
-          map(char(','), move |_| {
-            uref3.set(true);
-            Token::Coma
-          }),
-          map(char(':'), move |_| {
-            uref4.set(true);
-            Token::Colon
-          }),
-          map(char('?'), move |_| {
-            uref5.set(true);
-            Token::QuestionMark
-          }),
-          map(Variable::parse(), move |v| {
-            uref6.set(false);
-            Token::Variable(v)
-          }),
-          // Either 2 consecutive literal => addition OR place this after arithm_op but
-          // => no way to detect negative values...
-          // map(Literal::parse, move |l| { uref5.set(false); Token::Literal(l) } ),
-          // look for simple expr to be able to parse a+b (+b must not be detected as a litteral)
-          map(Cast::parse, Token::Cast),
-          map(Func::parse, Token::Function), // function name only
-          map(VarFunc::parse, Token::VarFuncName), // variadic function name only
-          map(UnaryRelationalOperator::parse, Token::UnaryRelationalOperator),
-          map(LogicalOperator::parse, move |l| {
-            uref7.set(true);
-            Token::LogicalOperator(l)
-          }),
-          // Bitwise operators & and | must be parsed after logical operators && and ||
-          // but bitwise operators << and >> must be parsed before relational operators > and <
-          map(BitOperator::parse, move |l| {
-            uref13.set(true);
-            Token::BitOperator(l)
-          }),
-          map(RelationalOperator::parse, move |r| {
-            uref8.set(true);
-            Token::RelationalOperator(r)
-          }),
-          // Must be place after RelationalOperator since RelationalOperator
-          // contains the != tag
-          map(UnaryLogicalOperator::parse, move |l| {
-            // assert!(uref6.get()); but this error will shows up later in the shunting yard algo
-            uref9.set(false);
-            Token::UnaryLogicalOperator(l)
-          }),
-          // add bitwise operators here? (TODO later)
-          parse_arithmetic_op(uref10),
-          map(Literal::parse, move |l| {
-            unary.set(false);
-            Token::Literal(l)
-          }),
-          // Try simple column name (without ${}, but more simple than in SQL)  
-          map(parse_sql_colname, move |v| {
-              uref12.set(false);
-              Token::Variable(v)
-          }),
-          // look for simple expr to be able to parse a+b (+b must not be detected as a litteral)
-        )),
-        space0,
-      )
-    )(input)
+    many1(delimited(
+      space0,
+      alt((
+        /*value(Token::LeftParen, char('(')),
+        value(Token::RightParen, char(')')),
+        value(Token::Coma, char(',')),*/
+        map(char('('), move |_| {
+          uref1.set(true);
+          Token::LeftParen
+        }),
+        // Consider the cast function like a single left parenthesis
+        // since its content is (VAR AS TYPE)
+        map(tuple((tag_no_case("CAST"), space0, char('('))), move |_| {
+          uref11.set(true);
+          Token::LeftParen
+        }),
+        map(char(')'), move |_| {
+          uref2.set(false);
+          Token::RightParen
+        }),
+        map(char(','), move |_| {
+          uref3.set(true);
+          Token::Coma
+        }),
+        map(char(':'), move |_| {
+          uref4.set(true);
+          Token::Colon
+        }),
+        map(char('?'), move |_| {
+          uref5.set(true);
+          Token::QuestionMark
+        }),
+        map(Variable::parse(), move |v| {
+          uref6.set(false);
+          Token::Variable(v)
+        }),
+        // Either 2 consecutive literal => addition OR place this after arithm_op but
+        // => no way to detect negative values...
+        // map(Literal::parse, move |l| { uref5.set(false); Token::Literal(l) } ),
+        // look for simple expr to be able to parse a+b (+b must not be detected as a litteral)
+        map(Cast::parse, Token::Cast),
+        map(Func::parse, Token::Function), // function name only
+        map(VarFunc::parse, Token::VarFuncName), // variadic function name only
+        map(
+          UnaryRelationalOperator::parse,
+          Token::UnaryRelationalOperator,
+        ),
+        map(LogicalOperator::parse, move |l| {
+          uref7.set(true);
+          Token::LogicalOperator(l)
+        }),
+        // Bitwise operators & and | must be parsed after logical operators && and ||
+        // but bitwise operators << and >> must be parsed before relational operators > and <
+        map(BitOperator::parse, move |l| {
+          uref13.set(true);
+          Token::BitOperator(l)
+        }),
+        map(RelationalOperator::parse, move |r| {
+          uref8.set(true);
+          Token::RelationalOperator(r)
+        }),
+        // Must be place after RelationalOperator since RelationalOperator
+        // contains the != tag
+        map(UnaryLogicalOperator::parse, move |l| {
+          // assert!(uref6.get()); but this error will shows up later in the shunting yard algo
+          uref9.set(false);
+          Token::UnaryLogicalOperator(l)
+        }),
+        // add bitwise operators here? (TODO later)
+        parse_arithmetic_op(uref10),
+        map(Literal::parse, move |l| {
+          unary.set(false);
+          Token::Literal(l)
+        }),
+        // Try simple column name (without ${}, but more simple than in SQL)
+        map(parse_sql_colname, move |v| {
+          uref12.set(false);
+          Token::Variable(v)
+        }),
+        // look for simple expr to be able to parse a+b (+b must not be detected as a litteral)
+      )),
+      space0,
+    ))(input)
   }
 
   fn try_eval_literal(&mut self, stack: &mut Vec<Token<'a>>, _pos: &str) -> Result<bool, String> {
@@ -358,7 +365,9 @@ impl<'a> ShuntingYard<'a> {
         *n_coma += 1;
         Ok(())
       }
-      None => Err(String::from("Coma encountered, but no function on the stack")),
+      None => Err(String::from(
+        "Coma encountered, but no function on the stack",
+      )),
     }
   }
 
@@ -373,7 +382,7 @@ impl<'a> ShuntingYard<'a> {
     }
     if let Some(top) = self.operators.top() {
       match top {
-        Token::Function(func) =>
+        Token::Function(func) => {
           if let Some(n_coma) = self.func_ncoma {
             let n_args = n_coma + 1; // WARNING: does not handle func with 0 params
             let n_params = func.n_params();
@@ -384,12 +393,16 @@ impl<'a> ShuntingYard<'a> {
               }
               Ok(())
             } else {
-              Err(format!("Wrong number of arguments for {:?}. Actual: {}, Expected: {}", &func, n_args, n_params))
+              Err(format!(
+                "Wrong number of arguments for {:?}. Actual: {}, Expected: {}",
+                &func, n_args, n_params
+              ))
             }
           } else {
             Err(String::from("Mismatched: number of arguments expected."))
-          },
-        Token::VarFuncName(func) =>
+          }
+        }
+        Token::VarFuncName(func) => {
           if let Some(n_coma) = self.func_ncoma {
             let n_args = n_coma + 1; // WARNING: does not handle func with 0 params
             self.pop_fn();
@@ -401,7 +414,8 @@ impl<'a> ShuntingYard<'a> {
             Ok(())
           } else {
             Err(String::from("Mismatched: number of arguments expected."))
-          },
+          }
+        }
         _ => Ok(()),
       }
     } else {
@@ -409,23 +423,20 @@ impl<'a> ShuntingYard<'a> {
     }
   }
 
-
   fn new_branch(&mut self) {
-    self.branches.push(
-      std::mem::replace(
-          &mut self.branch,
-          Vec::new(),
-      )
-    );
+    self
+      .branches
+      .push(std::mem::replace(&mut self.branch, Vec::new()));
   }
 
   fn pop_branch(&mut self) -> Result<Vec<Token<'a>>, String> {
-    Ok(
-      std::mem::replace(
-          &mut self.branch,
-          self.branches.pop().ok_or_else(|| String::from("Mismatched in ternary operator"))?,
-      )
-    )
+    Ok(std::mem::replace(
+      &mut self.branch,
+      self
+        .branches
+        .pop()
+        .ok_or_else(|| String::from("Mismatched in ternary operator"))?,
+    ))
   }
 
   fn tilt_until(&mut self, stop: Token, keep_token: bool) -> Result<bool, String> {
@@ -451,8 +462,11 @@ impl<'a> ShuntingYard<'a> {
   /// Do not remove the separator.
   fn tilt_until_one_sep(&mut self) -> Result<bool, String> {
     while let Some(mut token) = self.operators.pop() {
-      if token == Token::LeftParen || token == Token::Coma
-        || token == Token::QuestionMark || token == Token::Colon {
+      if token == Token::LeftParen
+        || token == Token::Coma
+        || token == Token::QuestionMark
+        || token == Token::Colon
+      {
         self.operators.push(token);
         return Ok(true);
       }
@@ -466,7 +480,6 @@ impl<'a> ShuntingYard<'a> {
     Ok(false)
   }
 }
-
 
 ///
 ///
@@ -499,7 +512,8 @@ pub fn shunting_yard<'a>(tokens: Vec<Token<'a>>) -> Result<Vec<Token<'a>>, Strin
           UnaryArithmeticOperator::Minus => shunting_yard_op(token, op, &mut sy)?,
         }
       }
-      Token::UnaryRelationalOperator(op) => { // is null, like,
+      Token::UnaryRelationalOperator(op) => {
+        // is null, like,
         shunting_yard_op(token, op, &mut sy)?
       }
       Token::Cast(op) => shunting_yard_op(token, op, &mut sy)?,
@@ -509,27 +523,28 @@ pub fn shunting_yard<'a>(tokens: Vec<Token<'a>>) -> Result<Vec<Token<'a>>, Strin
       Token::RightParen => sy.push_right_paren()?,
       Token::QuestionMark => {
         sy.tilt_until_one_sep()?;
-        sy.new_branch();   // starts eval=true branch
+        sy.new_branch(); // starts eval=true branch
         sy.push_op(token); // push '?' on the operator stack
       }
-      Token::Colon => { // starts a branch
+      Token::Colon => {
+        // starts a branch
         // Here the output stack is the eval=true branch
         // Put every operators till '?' to the output stack and remove '?' from the operator branch
         if !sy.tilt_until(Token::QuestionMark, false)? {
           return Err(String::from("Mismatched ')'"));
         }
-        sy.new_branch();   // starts eval=false branch
+        sy.new_branch(); // starts eval=false branch
         sy.push_op(token); // push the ':' to the operator branch
-        // only coma has an higher precedence
-        // push the ':' to the operator branch ?
-        // End of the branch when we encounter the ':' on the operator stack?
-        //   after a ')' or a ',' ?
+                           // only coma has an higher precedence
+                           // push the ':' to the operator branch ?
+                           // End of the branch when we encounter the ':' on the operator stack?
+                           //   after a ')' or a ',' ?
 
         // Then stars the second part of the branch
         // From here, all literal pushed on the `bfalse` output stack
         // The, when find the question mark (or at the end), pop the outputs!!!
       }
-      _ => return Err(format!("Token '{:?} not yet implemented :o/", &token))
+      _ => return Err(format!("Token '{:?} not yet implemented :o/", &token)),
     }
   }
 
@@ -540,21 +555,53 @@ pub fn shunting_yard<'a>(tokens: Vec<Token<'a>>) -> Result<Vec<Token<'a>>, Strin
 }
 
 fn shunting_yard_op<'a, O: Operator<'a>>(
-    token: Token<'a>,
-    operator: O,
-    sy: &mut ShuntingYard<'a>,
+  token: Token<'a>,
+  operator: O,
+  sy: &mut ShuntingYard<'a>,
 ) -> Result<(), String> {
   while let Some(top) = sy.operators.top() {
     match top {
       Token::LeftParen | Token::Colon => break,
-      Token::LogicalOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
-      Token::Cast(cast_op) => if in_shunting_yard_op(&operator, cast_op, sy)? { break; },
-      Token::UnaryRelationalOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
-      Token::BitOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
-      Token::RelationalOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
-      Token::ArithmeticOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
-      Token::UnaryArithmeticOperator(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
-      Token::Function(top_op) => if in_shunting_yard_op(&operator, top_op, sy)? { break; },
+      Token::LogicalOperator(top_op) => {
+        if in_shunting_yard_op(&operator, top_op, sy)? {
+          break;
+        }
+      }
+      Token::Cast(cast_op) => {
+        if in_shunting_yard_op(&operator, cast_op, sy)? {
+          break;
+        }
+      }
+      Token::UnaryRelationalOperator(top_op) => {
+        if in_shunting_yard_op(&operator, top_op, sy)? {
+          break;
+        }
+      }
+      Token::BitOperator(top_op) => {
+        if in_shunting_yard_op(&operator, top_op, sy)? {
+          break;
+        }
+      }
+      Token::RelationalOperator(top_op) => {
+        if in_shunting_yard_op(&operator, top_op, sy)? {
+          break;
+        }
+      }
+      Token::ArithmeticOperator(top_op) => {
+        if in_shunting_yard_op(&operator, top_op, sy)? {
+          break;
+        }
+      }
+      Token::UnaryArithmeticOperator(top_op) => {
+        if in_shunting_yard_op(&operator, top_op, sy)? {
+          break;
+        }
+      }
+      Token::Function(top_op) => {
+        if in_shunting_yard_op(&operator, top_op, sy)? {
+          break;
+        }
+      }
       Token::QuestionMark => break,
       /*Token::QuestionMark => { // right-to_left, precedence = 13
         let q = operator.precedence();
@@ -577,10 +624,14 @@ fn shunting_yard_op<'a, O: Operator<'a>>(
   Ok(())
 }
 
-fn in_shunting_yard_op<'a, O, P>(operator: &O, top_op: P, sy: &mut ShuntingYard<'a>) -> Result<bool, String>
-  where
-    O: Operator<'a>,
-    P: Operator<'a>,
+fn in_shunting_yard_op<'a, O, P>(
+  operator: &O,
+  top_op: P,
+  sy: &mut ShuntingYard<'a>,
+) -> Result<bool, String>
+where
+  O: Operator<'a>,
+  P: Operator<'a>,
 {
   let p = top_op.precedence();
   let q = operator.precedence();
@@ -595,7 +646,6 @@ fn in_shunting_yard_op<'a, O, P>(operator: &O, top_op: P, sy: &mut ShuntingYard<
     Ok(true)
   }
 }
-
 
 // Should make these method infallible (i.e. does not returns a Result, but a literal)
 pub fn eval(postfix_tokens: &[Token]) -> Result<literal::Literal, String> {
@@ -633,27 +683,31 @@ pub fn eval(postfix_tokens: &[Token]) -> Result<literal::Literal, String> {
     }
   }
 
-  assert!(stack.len() == 1, "stack.len(). Expected: 1. Actual: {}", stack.len());
+  assert!(
+    stack.len() == 1,
+    "stack.len(). Expected: 1. Actual: {}",
+    stack.len()
+  );
   Ok(stack.pop().unwrap())
 }
-
-
 
 /// Compile the given according to the given table information.
 /// Remark: This method is the one to be called to evaluate the expression for several table columns.
 /// For a single evaluation, see `eval_expression`.
 pub fn parse_expression(expression: &str) -> Result<Vec<Token<'_>>, String> {
   match Token::lex_parse::<VerboseError<_>>(expression) {
-    Err(nom::Err::Error(e))
-    | Err(nom::Err::Failure(e)) => Err(convert_error(expression, e)),
+    Err(nom::Err::Error(e)) | Err(nom::Err::Failure(e)) => Err(convert_error(expression, e)),
     Err(nom::Err::Incomplete(e)) => Err(format!("Missing data to be parsed: {:?}", e)),
     Ok((remaining, tokens)) => {
       if remaining.is_empty() {
         Ok(tokens)
       } else {
-        Err(format!("Expression: {}. Unparsed part: {}", expression, remaining))
+        Err(format!(
+          "Expression: {}. Unparsed part: {}",
+          expression, remaining
+        ))
       }
-    },
+    }
   }
 }
 
@@ -661,16 +715,18 @@ pub fn parse_expression(expression: &str) -> Result<Vec<Token<'_>>, String> {
 /// This method fails if the expression contains a variable.
 pub fn eval_expression(expression: &str) -> Result<Literal, String> {
   let tokens = match Token::lex_parse::<VerboseError<_>>(expression) {
-    Err(nom::Err::Error(e))
-    | Err(nom::Err::Failure(e)) => Err(convert_error(expression, e)),
+    Err(nom::Err::Error(e)) | Err(nom::Err::Failure(e)) => Err(convert_error(expression, e)),
     Err(nom::Err::Incomplete(e)) => Err(format!("Missing data to be parsed: {:?}", e)),
     Ok((remaining, tokens)) => {
       if remaining.is_empty() {
         Ok(tokens)
       } else {
-        Err(format!("Expression: {}. Unparsed part: {}", expression, remaining))
+        Err(format!(
+          "Expression: {}. Unparsed part: {}",
+          expression, remaining
+        ))
       }
-    },
+    }
   }?;
   let mut tokens = shunting_yard(tokens)?;
   if tokens.len() == 1 {
@@ -679,35 +735,46 @@ pub fn eval_expression(expression: &str) -> Result<Literal, String> {
       token => Err(format!("Expected: literal token. Actual: {:?}", token)),
     }
   } else {
-    Err(format!("Expected: single output token of type literal. Actual: {:?}", tokens))
+    Err(format!(
+      "Expected: single output token of type literal. Actual: {:?}",
+      tokens
+    ))
   }
 }
 
 /// Returns an evaler for an expression containing variables.
 /// For better performances, uses `compile_expression`.  
 /// This method is most of all for comparison and debug purposes.
-/// 
+///
 /// It uses the postfix notation an a value stack to evaluate the expression
 /// with given variables.
-pub fn multi_eval_expression<'a, T: Table>(expression: &'a str, table: &T) -> Result<TableExp<'a>, String> {
+pub fn multi_eval_expression<'a, T: Table>(
+  expression: &'a str,
+  table: &T,
+) -> Result<TableExp<'a>, String> {
   table::parse(expression, table)
 }
 
 /// Compile the given according to the given table information.
 /// Remark: This method is the one to be called to evaluate the expression for several table columns.
 /// For a single evaluation, see `eval_expression`.
-pub fn compile_expression<T: Table>(expression: &str, table: &T) -> Result<Node<T::RowType>, String> {
+pub fn compile_expression<T: Table>(
+  expression: &str,
+  table: &T,
+) -> Result<Node<T::RowType>, String> {
   let tokens = match Token::lex_parse::<VerboseError<_>>(expression) {
-    Err(nom::Err::Error(e))
-    | Err(nom::Err::Failure(e)) => Err(convert_error(expression, e)),
+    Err(nom::Err::Error(e)) | Err(nom::Err::Failure(e)) => Err(convert_error(expression, e)),
     Err(nom::Err::Incomplete(e)) => Err(format!("Missing data to be parsed: {:?}", e)),
     Ok((remaining, tokens)) => {
       if remaining.is_empty() {
         Ok(tokens)
       } else {
-        Err(format!("Expression: {}. Unparsed part: {}", expression, remaining))
+        Err(format!(
+          "Expression: {}. Unparsed part: {}",
+          expression, remaining
+        ))
       }
-    },
+    }
   }?;
   let postfix_tokens = shunting_yard(tokens)?;
   compile(postfix_tokens, table)
@@ -717,27 +784,36 @@ pub fn compile_expression<T: Table>(expression: &str, table: &T) -> Result<Node<
 mod tests {
   use super::*;
   use crate::literal::Literal;
-  use nom::error::{VerboseError, convert_error};
+  use nom::error::{convert_error, VerboseError};
 
   #[test]
   fn test_1() {
     let s = "-2*todeg( atan2( sin(torad(30)), cos(torad(30)) ) )";
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::F64(-59.99999999999999))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::F64(-59.99999999999999))])
+    );
   }
 
   #[test]
   fn test_2() {
     let s = "-4.5*sqrt(2)/sqrt(1 - sin(to_radians(45)))";
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::F64(-11.75906668388739))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::F64(-11.75906668388739))])
+    );
   }
 
   #[test]
   fn test_3() {
     let s = "-4.5 < 2.0";
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::Bool(true))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::Bool(true))])
+    );
   }
 
   #[test]
@@ -745,16 +821,21 @@ mod tests {
     let s = "!(-4.5 < 2.0)";
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
     eprintln!("Tokens: {:?}", tokens);
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::Bool(false))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::Bool(false))])
+    );
   }
-
 
   #[test]
   fn test_5() {
     let s = "-4.5 < 2.0 && sqrt(2) < 2.0 + exp(-0.5*log10(10))";
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
     eprintln!("Tokens: {:?}", tokens);
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::Bool(true))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::Bool(true))])
+    );
   }
 
   #[test]
@@ -762,7 +843,10 @@ mod tests {
     let s = "atan2(1.0<2?0.25:0.75, cos(0.25))";
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
     eprintln!("Tokens: {:?}", tokens);
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::F64(0.25251371634111225))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::F64(0.25251371634111225))])
+    );
   }
 
   #[test]
@@ -770,7 +854,10 @@ mod tests {
     let s = "5*-5";
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
     eprintln!("Tokens: {:?}", tokens);
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::I64(-25))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::I64(-25))])
+    );
   }
 
   #[test]
@@ -778,7 +865,10 @@ mod tests {
     let s = "true && !false";
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
     eprintln!("Tokens: {:?}", tokens);
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::Bool(true))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::Bool(true))])
+    );
   }
 
   #[test]
@@ -787,22 +877,34 @@ mod tests {
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
     // eprintln!("Tokens: {:?}", tokens);
     // eprintln!("Res: {:?}", shunting_yard(tokens));
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::F32(2.5))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::F32(2.5))])
+    );
 
     let s = "cavg(1, 2, 3.0, 4)";
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
     // eprintln!("Tokens: {:?}", tokens);
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::F64(2.5))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::F64(2.5))])
+    );
 
     let s = "cmin(1, 2, 3, 4)";
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::U32(1))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::U32(1))])
+    );
 
     let s = "cmax(1, 2.0, 'c', \"toto\")";
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
     // eprintln!("Tokens: {:?}", tokens);
     // eprintln!("Res: {:?}", shunting_yard(tokens));
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::String(String::from("toto")))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::String(String::from("toto")))])
+    );
   }
 
   #[test]
@@ -810,32 +912,50 @@ mod tests {
     let s = r#""Tato" LIKE '%to'"#;
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
     eprintln!("Tokens: {:?}", tokens);
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::Bool(true))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::Bool(true))])
+    );
 
     let s = r#""Tato" LIKE 'Ta%'"#;
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
     eprintln!("Tokens: {:?}", tokens);
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::Bool(true))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::Bool(true))])
+    );
 
     let s = r#""Tato" LIKE '%at%'"#;
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
     eprintln!("Tokens: {:?}", tokens);
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::Bool(true))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::Bool(true))])
+    );
 
     let s = r#""Toto" LIKE 'T%o'"#;
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
     eprintln!("Tokens: {:?}", tokens);
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::Bool(true))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::Bool(true))])
+    );
 
     let s = r#""Tuto" LIKE 'To%'"#;
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
     eprintln!("Tokens: {:?}", tokens);
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::Bool(false))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::Bool(false))])
+    );
 
     let s = r#""Tuto" LIKE 'T_to'"#;
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
     eprintln!("Tokens: {:?}", tokens);
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::Bool(true))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::Bool(true))])
+    );
   }
 
   #[test]
@@ -843,9 +963,11 @@ mod tests {
     let s = r#""Tato" IS NOT NULL"#;
     let tokens = Token::lex_parse::<VerboseError<_>>(s).unwrap().1;
     eprintln!("Tokens: {:?}", tokens);
-    assert_eq!(shunting_yard(tokens), Ok(vec![Token::Literal(Literal::Bool(true))]));
+    assert_eq!(
+      shunting_yard(tokens),
+      Ok(vec![Token::Literal(Literal::Bool(true))])
+    );
   }
-
 
   #[test]
   fn test_lexer() {
@@ -855,12 +977,10 @@ mod tests {
     let _s = "1";
     let s = "2*(${Bmag}-${Vmag}) + 1 / sqrt(-asin(3.5 * $2 - 0.5 * sin(sqrt(2))))";
 
-
     let tokens = Token::lex_parse::<VerboseError<_>>(s); //.unwrap().1;
-    // println!("Tokens: {:?}", &tokens);
+                                                         // println!("Tokens: {:?}", &tokens);
     match tokens {
-      Err(nom::Err::Error(e))
-      | Err(nom::Err::Failure(e)) => {
+      Err(nom::Err::Error(e)) | Err(nom::Err::Failure(e)) => {
         // Err(e) => {
         println!("Verbose errors:\n{}", convert_error(s, e));
       }

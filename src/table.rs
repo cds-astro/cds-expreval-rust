@@ -1,13 +1,9 @@
 //! Contains parts specific to relational table
-
-use nom::error::{VerboseError, convert_error};
-
 use std::fmt::Debug;
 
-use super::var::Variable;
-use super::literal::Literal;
-use super::{Token, shunting_yard};
-use super::fieldtype::FieldType;
+use nom::error::{convert_error, VerboseError};
+
+use super::{fieldtype::FieldType, literal::Literal, shunting_yard, var::Variable, Token};
 
 pub trait Table {
   type RowType: 'static + Row;
@@ -69,7 +65,11 @@ pub struct TableExp<'a> {
 
 impl TableExp<'_> {
   pub fn eval<R: Row>(&mut self, row: &R) -> Result<Literal, String> {
-    for TokenAndFieldIndex {token_index, field_index} in self.token_and_field_index.iter() {
+    for TokenAndFieldIndex {
+      token_index,
+      field_index,
+    } in self.token_and_field_index.iter()
+    {
       if let Token::Literal(literal) = &mut self.postfix_tokens[*token_index as usize] {
         literal.replace(row.field(*field_index));
       } else {
@@ -80,19 +80,20 @@ impl TableExp<'_> {
   }
 }
 
-
 pub(crate) fn parse<'a, T: Table>(expression: &'a str, table: &T) -> Result<TableExp<'a>, String> {
   let tokens = match Token::lex_parse::<VerboseError<_>>(expression) {
-    Err(nom::Err::Error(e))
-    | Err(nom::Err::Failure(e)) => Err(convert_error(expression, e)),
+    Err(nom::Err::Error(e)) | Err(nom::Err::Failure(e)) => Err(convert_error(expression, e)),
     Err(nom::Err::Incomplete(e)) => Err(format!("Missing data to be parsed: {:?}", e)),
     Ok((remaining, tokens)) => {
       if remaining.is_empty() {
         Ok(tokens)
       } else {
-        Err(format!("Expression: {}. Unparsed part: {}", expression, remaining))
+        Err(format!(
+          "Expression: {}. Unparsed part: {}",
+          expression, remaining
+        ))
       }
-    },
+    }
   }?;
 
   let mut postfix_tokens = shunting_yard(tokens)?;
@@ -101,40 +102,33 @@ pub(crate) fn parse<'a, T: Table>(expression: &'a str, table: &T) -> Result<Tabl
   for (token_index, token) in postfix_tokens.iter_mut().enumerate() {
     if let Token::Variable(var) = token {
       let field_index = match var {
-        Variable::ColName(ref cname) => {
-          table.col_index(cname) as u16
-        },
-        Variable::ColIndex(ref cindex) => {
-          *cindex
-        }
+        Variable::ColName(ref cname) => table.col_index(cname) as u16,
+        Variable::ColIndex(ref cindex) => *cindex,
       };
       token_and_field_index.push(TokenAndFieldIndex::new(token_index as u16, field_index));
     }
   }
   // Replace Var by Default Literal of the good type (thus only the inside of the literal will need modifications)
   for tfi in token_and_field_index.iter() {
-    postfix_tokens[tfi.token_index as usize] = Token::Literal(
-      Literal::get_default(&table.datatype(tfi.field_index))
-    );
+    postfix_tokens[tfi.token_index as usize] =
+      Token::Literal(Literal::get_default(&table.datatype(tfi.field_index)));
   }
-  Ok(
-    TableExp {
-      postfix_tokens,
-      token_and_field_index,
-    }
-  )
+  Ok(TableExp {
+    postfix_tokens,
+    token_and_field_index,
+  })
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::literal::Literal;
-  use std::time::SystemTime;
   use crate::compile_expression;
   use crate::compiled::Node;
+  use crate::literal::Literal;
+  use std::time::SystemTime;
 
   struct DummyTable {}
-  
+
   impl Table for DummyTable {
     type RowType = [f32; 3];
     fn col_index(&self, col_name: &str) -> usize {
@@ -153,7 +147,7 @@ mod tests {
   impl Row for [f32; 3] {
     fn field(&self, col_index: u16) -> Literal {
       Literal::F32(self[col_index as usize])
-        /*match col_index {
+      /*match col_index {
           0 => self.0,
           1 => self.1,
           2 => self.2,
@@ -253,64 +247,86 @@ mod tests {
     let s = "2*(${Bmag}-${Vmag}) + 1 / sqrt(1.0 + 3.5 * $2)";
 
     let now = SystemTime::now();
-    let tokens = parse(s, &DummyTable{});
+    let tokens = parse(s, &DummyTable {});
     println!("Parse in: {} mus", now.elapsed().unwrap().as_micros());
 
     let mut tabexp = tokens.unwrap();
     println!("Result: {:?}", tabexp);
 
-
     let now = SystemTime::now();
-    let node = compile_expression(s, &DummyTable{}).unwrap();
+    let node = compile_expression(s, &DummyTable {}).unwrap();
     println!("Parse 2 in: {} mus", now.elapsed().unwrap().as_micros());
-    
+
     let n = 1_000_000;
     // let rows: Vec<(f32, f32, f32)> = (0..n).map(|i| (0.1 * i as f32, 0.2 * i as f32, 0.3 * i as f32)).collect();
-    let rows: Vec<[f32; 3]> = (0..n).map(|i| [0.1 * i as f32, 0.2 * i as f32, 0.3 * i as f32]).collect();
+    let rows: Vec<[f32; 3]> = (0..n)
+      .map(|i| [0.1 * i as f32, 0.2 * i as f32, 0.3 * i as f32])
+      .collect();
 
     let now = SystemTime::now();
-    let sum = rows.iter()
-      .map(|row| (2.0_f64 * ((row[1] - row[0]) as f64) + 1.0_f64 / (1.0_f64 + 3.5_f64 * row[2] as f64).sqrt()))
+    let sum = rows
+      .iter()
+      .map(|row| {
+        (2.0_f64 * ((row[1] - row[0]) as f64)
+          + 1.0_f64 / (1.0_f64 + 3.5_f64 * row[2] as f64).sqrt())
+      })
       .sum::<f64>();
-    println!("Sum = {:?}; in: {} s", sum, now.elapsed().unwrap().as_secs_f32());
+    println!(
+      "Sum = {:?}; in: {} s",
+      sum,
+      now.elapsed().unwrap().as_secs_f32()
+    );
 
     match node {
       Node::F64(f) => {
         let now = SystemTime::now();
-        let sum = rows.iter()
-          .map(|row| f(row))
-          .sum::<f64>();
-        println!("Sum = {:?}; in: {} s with compiled version!", sum, now.elapsed().unwrap().as_secs_f32());
-      },
+        let sum = rows.iter().map(|row| f(row)).sum::<f64>();
+        println!(
+          "Sum = {:?}; in: {} s with compiled version!",
+          sum,
+          now.elapsed().unwrap().as_secs_f32()
+        );
+      }
       _ => todo!(),
     }
-    
+
     // https://doc.rust-lang.org/stable/rust-by-example/error/iter_result.html
     let now = SystemTime::now();
-    let sum = rows.iter()
+    let sum = rows
+      .iter()
       .map(|row| tabexp.eval(row))
       .filter_map(Result::ok)
       .map(|r| r.to_f64())
       .filter_map(Result::ok)
       .sum::<f64>();
-    println!("Sum = {:?}; in: {} s with interpreted version", sum, now.elapsed().unwrap().as_secs_f32());
+    println!(
+      "Sum = {:?}; in: {} s with interpreted version",
+      sum,
+      now.elapsed().unwrap().as_secs_f32()
+    );
 
     let now = SystemTime::now();
-    let sum = rows.iter()
+    let sum = rows
+      .iter()
       .map(|row| {
         let f0 = row.field(0).to_f32();
         let f1 = row.field(1).to_f32();
         let f2 = row.field(2).to_f64();
         match (f0, f1, f2) {
-          (Ok(f0), Ok(f1), Ok(f2)) => Ok(2.0_f64 * ((f1 - f0) as f64) + 1.0_f64 / (1.0_f64 + 3.5_f64 * f2).sqrt()),
-          _ => Err(String::from("Unable to get types"))
+          (Ok(f0), Ok(f1), Ok(f2)) => {
+            Ok(2.0_f64 * ((f1 - f0) as f64) + 1.0_f64 / (1.0_f64 + 3.5_f64 * f2).sqrt())
+          }
+          _ => Err(String::from("Unable to get types")),
         }
-
       })
       .filter_map(Result::ok)
       .sum::<f64>();
-    println!("Sum = {:?}; in: {} s", sum, now.elapsed().unwrap().as_secs_f32());
-    
+    println!(
+      "Sum = {:?}; in: {} s",
+      sum,
+      now.elapsed().unwrap().as_secs_f32()
+    );
+
     // cargo test test_dummy --release -- --nocapture
     // Parse in: 237 mus
     // Result: TableExp { postfix_tokens: [Literal(U64(2)), Literal(F32(0.0)), Literal(F32(0.0)), ArithmeticOperator(Sub), ArithmeticOperator(Mul), Literal(U64(1)), Literal(F64(1.0)), Literal(F64(3.5)), Literal(F32(0.0)), ArithmeticOperator(Mul), ArithmeticOperator(Add), Function(Sqrt), ArithmeticOperator(Div), ArithmeticOperator(Add)], token_and_field_index: [TokenAndFieldIndex { token_index: 1, field_index: 1 }, TokenAndFieldIndex { token_index: 2, field_index: 0 }, TokenAndFieldIndex { token_index: 8, field_index: 2 }] }
@@ -319,8 +335,5 @@ mod tests {
     // Sum = 9999999167798.836; in: 0.33245635 s with compiled version!
     // Sum = 9999999167798.836; in: 3.5907526 s with interpreted version
     // Sum = 9999999167798.836; in: 0.33600184 s
-
-    
   }
 }
-
