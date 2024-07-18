@@ -282,6 +282,7 @@ mod tests {
     parse_col_name(r#"${toto\\{\\\}aa}"#);
     parse_col_name(r#"${toto{\}aa}"#);
     parse_col_name(r#"${toto"#);
+    parse_col_name(r#"${u'mag}"#);
   }
 
 }

@@ -49,12 +49,13 @@ TODO list
     + [X] `abs`, `ln`, `log`, `log10`, `pow`, `exp`, `sqrt`
     + [X] trigo: `cos`, `sin`, `tan`, `acos`, `asin`, `atan`, `atan2`
     + [X] conversion: `to_degrees`, `to_radians`, `to_deg`, `to_rad`, `toDegrees`, `toRadians`, `toDeg`, `toRad`
-    + [] String operations: `substr`, `to_lower`, `to_higher`, ... ?
+    + [] String operations: `substr`, `to_lower`, `to_higher`, `trim`, `ltrim`, `rtrim`... ?
 * [ ] Add astrometric functions (case insensitive)
     + [X] `haversine(ra1_deg, dec1_deg, ra2_deg, dec2_deg)`
     + [X] `pm_propagate(ra_deg, dec_deg, pmra_mas/yr, pmde_mas/yr, epoch_diff_yr)`, alias: `pmPropagate`
     + [ ] add `pm_propagate_with_err`
     + [ ] add `motion_propagate` and `motion_propagate_with_err`
+    + [ ] add `hpx(depth, lon, lat)` function
 * [X] Add JNAME function
 * [X] Add Time functions:
     + [X] `mjd2jd`, `jd2mjd`, `mjd2julian_epoch`, `julian_epoch2mjd`

@@ -1,30 +1,28 @@
-
 // Generic type func, who now ho many args to take?
 // Pass the stack to the apply method??
 // - stack of Field or pick Field
 
-use nom::IResult;
-use nom::error::ParseError;
-use nom::sequence::{terminated, pair};
-use nom::branch::alt;
-use nom::combinator::{value, peek};
-use nom::bytes::complete::tag_no_case;
-use nom::character::complete::{char, space0};
+use std::{convert::From, str::FromStr};
+
+use nom::{
+  branch::alt,
+  bytes::complete::tag_no_case,
+  character::complete::{char, space0},
+  combinator::{peek, value},
+  error::ParseError,
+  sequence::{pair, terminated},
+  IResult,
+};
 
 use astrometry::{
-  qty::{coo::Coo, pm::PM, epoch::EpochDiff},
   chepoch,
   jname::JNameFmt,
-  time::{jd2mjd, mjd2jd, julian_epoch2mjd, mjd2julian_epoch}
+  qty::{coo::Coo, epoch::EpochDiff, pm::PM},
+  time::{jd2mjd, julian_epoch2mjd, mjd2jd, mjd2julian_epoch},
 };
+use cdshealpix::nested::hash;
 
-use super::{
-  Token, Operator, Stack,
-  literal::Literal,
-  fmt::Format
-};
-use std::str::FromStr;
-use std::convert::From;
+use super::{fmt::Format, literal::Literal, Operator, Stack, Token};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Func {
@@ -75,7 +73,11 @@ pub enum Func {
   Atan,
   Atan2,
   // Astro dedicated?
-  JName,       // ("format", ra, dec): 1st argument must be a constant (for compiled version)
+  JName, // ("format", ra, dec): 1st argument must be a constant (for compiled version)
+  //   Hms2deg,
+  //   Dms2deg,
+  //  Deg2hms,
+  //  Deg2dms,
   // - time related
   // mjd2gregorian_year
   // gregorian_year2mjd
@@ -89,41 +91,70 @@ pub enum Func {
   Haversine,   // (ra1, dec1, ra2, dec2)
   PmPropagate, // (ra,dec,pmRA,pmDec,epochDiff)
   // PmPropageWithErr,
-  // ToString / format (on by type?)wasm-pa
+  // -healpix
+  Hpx,
 }
 
 impl Func {
-
   pub fn parse<'a, E>(input: &'a str) -> IResult<&'a str, Func, E>
-    where E: ParseError<&'a str> {
+  where
+    E: ParseError<&'a str>,
+  {
     parse_fn(input)
   }
 
   pub fn n_params(&self) -> u8 {
     match self {
-      Func::Abs | Func::Sqrt | Func::Exp | Func::Ln | Func::Log10
-      | Func::ToRadians | Func::ToDegrees
-      | Func::Sin | Func::Cos | Func::Tan | Func::Asin | Func::Acos | Func::Atan
+      Func::Abs
+      | Func::Sqrt
+      | Func::Exp
+      | Func::Ln
+      | Func::Log10
+      | Func::ToRadians
+      | Func::ToDegrees
+      | Func::Sin
+      | Func::Cos
+      | Func::Tan
+      | Func::Asin
+      | Func::Acos
+      | Func::Atan
       | Func::ParseBool
-      |  Func::ParseU8 | Func::ParseU16 | Func::ParseU32 | Func::ParseU64
-      |  Func::ParseI8 | Func::ParseI16 | Func::ParseI32 | Func::ParseI64
-      |  Func::ParseF32 | Func::ParseF64
+      | Func::ParseU8
+      | Func::ParseU16
+      | Func::ParseU32
+      | Func::ParseU64
+      | Func::ParseI8
+      | Func::ParseI16
+      | Func::ParseI32
+      | Func::ParseI64
+      | Func::ParseF32
+      | Func::ParseF64
       | Func::ParseOptBool
-      |  Func::ParseOptU8 | Func::ParseOptU16 | Func::ParseOptU32 | Func::ParseOptU64
-      |  Func::ParseOptI8 | Func::ParseOptI16 | Func::ParseOptI32 | Func::ParseOptI64
-      |  Func::ParseOptF32 | Func::ParseOptF64
-      | Func::Mjd2JulianEpoch | Func::JulianEpoch2Mjd | Func::Jd2Mjd | Func::Mjd2Jd => 1,
+      | Func::ParseOptU8
+      | Func::ParseOptU16
+      | Func::ParseOptU32
+      | Func::ParseOptU64
+      | Func::ParseOptI8
+      | Func::ParseOptI16
+      | Func::ParseOptI32
+      | Func::ParseOptI64
+      | Func::ParseOptF32
+      | Func::ParseOptF64
+      | Func::Mjd2JulianEpoch
+      | Func::JulianEpoch2Mjd
+      | Func::Jd2Mjd
+      | Func::Mjd2Jd => 1,
       Func::Pow | Func::Atan2 | Func::Format => 2,
-      Func::JName | Func::FormatOpt => 3,
-      Func::Haversine => 4, // ra1,dec1,ra2,dec2
+      Func::JName | Func::FormatOpt | Func::Hpx => 3,
+      Func::Haversine => 4,   // ra1,dec1,ra2,dec2
       Func::PmPropagate => 5, // ra,dec,pmRA,pmDec,epochDiff
     }
   }
-
 }
 
 fn parse_fn<'a, E>(input: &'a str) -> IResult<&'a str, Func, E>
-  where E: ParseError<&'a str>,
+where
+  E: ParseError<&'a str>,
 {
   terminated(
     // We have to make group since alt is limited to tuple of ~20 entries
@@ -202,7 +233,7 @@ fn parse_fn<'a, E>(input: &'a str) -> IResult<&'a str, Func, E>
       alt((
         value(Func::FormatOpt, tag_no_case("fmtOpt")),
         value(Func::FormatOpt, tag_no_case("fmt_opt")),
-        value(Func::Format, tag_no_case("fmt")),     // %0w
+        value(Func::Format, tag_no_case("fmt")), // %0w
       )),
       alt((
         value(Func::Sin, tag_no_case("sin")),
@@ -219,10 +250,12 @@ fn parse_fn<'a, E>(input: &'a str) -> IResult<&'a str, Func, E>
       )),
       alt((
         value(Func::JName, tag_no_case("jname")),
+        value(Func::Hpx, tag_no_case("hpx")),
         value(Func::Haversine, tag_no_case("hav")),
         value(Func::Haversine, tag_no_case("haversine")),
         value(Func::PmPropagate, tag_no_case("pmpropagate")),
         value(Func::PmPropagate, tag_no_case("pm_propagate")),
+        // motion_propagate_with_rigorous_pos_err
       )),
       alt((
         value(Func::Jd2Mjd, tag_no_case("jd2mjd")),
@@ -231,9 +264,9 @@ fn parse_fn<'a, E>(input: &'a str) -> IResult<&'a str, Func, E>
         value(Func::Mjd2JulianEpoch, tag_no_case("mjd2julianepoch")),
         value(Func::Mjd2JulianEpoch, tag_no_case("julian_epoch2mjd")),
         value(Func::Mjd2JulianEpoch, tag_no_case("julianepoch2mjd")),
-      ))
+      )),
     )),
-    pair(space0, peek(char('('))) // do not consume the '('
+    pair(space0, peek(char('('))), // do not consume the '('
   )(input)
 }
 
@@ -245,15 +278,13 @@ fn abs_eval(literal: &Literal) -> Result<Literal, String> {
     Literal::I64(v) => Ok(Literal::I64((*v).abs())),
     Literal::F32(v) => Ok(Literal::F32((*v).abs())),
     Literal::F64(v) => Ok(Literal::F64((*v).abs())),
-    Literal::Opt(opt) =>
-      match opt {
-        None => Ok(Literal::Opt(None)),
-        Some(l) => abs_eval(l),
-      }
-    _ => Err(format!("No 'abs' function for type {:?}", &literal))
+    Literal::Opt(opt) => match opt {
+      None => Ok(Literal::Opt(None)),
+      Some(l) => abs_eval(l),
+    },
+    _ => Err(format!("No 'abs' function for type {:?}", &literal)),
   }
 }
-
 
 impl<'a> Operator<'a> for Func {
   fn precedence(&self) -> u8 {
@@ -271,8 +302,16 @@ impl<'a> Operator<'a> for Func {
       Func::Exp => exec_float_arg(&stack.pop().unwrap(), |f| f.exp(), |d| d.exp()),
       Func::Ln => exec_float_arg(&stack.pop().unwrap(), |f| f.ln(), |d| d.ln()),
       Func::Log10 => exec_float_arg(&stack.pop().unwrap(), |f| f.log10(), |d| d.log10()),
-      Func::ToRadians => exec_float_arg(&stack.pop().unwrap(), |f| f.to_radians(), |d| d.to_radians()),
-      Func::ToDegrees => exec_float_arg(&stack.pop().unwrap(), |f| f.to_degrees(), |d| d.to_degrees()),
+      Func::ToRadians => exec_float_arg(
+        &stack.pop().unwrap(),
+        |f| f.to_radians(),
+        |d| d.to_radians(),
+      ),
+      Func::ToDegrees => exec_float_arg(
+        &stack.pop().unwrap(),
+        |f| f.to_degrees(),
+        |d| d.to_degrees(),
+      ),
       Func::Sin => exec_float_arg(&stack.pop().unwrap(), |f| f.sin(), |d| d.sin()),
       Func::Cos => exec_float_arg(&stack.pop().unwrap(), |f| f.cos(), |d| d.cos()),
       Func::Tan => exec_float_arg(&stack.pop().unwrap(), |f| f.tan(), |d| d.tan()),
@@ -304,55 +343,77 @@ impl<'a> Operator<'a> for Func {
       Func::Pow => {
         let right = stack.pop().unwrap();
         // TODO: check if both args are integers to implement power of integers!
-        exec_float_args(&stack.pop().unwrap(), &right, |f1, f2| f1.powf(f2), |d1, d2| d1.powf(d2))
-      },
+        exec_float_args(
+          &stack.pop().unwrap(),
+          &right,
+          |f1, f2| f1.powf(f2),
+          |d1, d2| d1.powf(d2),
+        )
+      }
       Func::Atan2 => {
         let right = stack.pop().unwrap();
-        exec_float_args(&stack.pop().unwrap(), &right, |f1, f2| f1.atan2(f2), |d1, d2| d1.atan2(d2))
-      },
+        exec_float_args(
+          &stack.pop().unwrap(),
+          &right,
+          |f1, f2| f1.atan2(f2),
+          |d1, d2| d1.atan2(d2),
+        )
+      }
       Func::Format => {
         let val_literal = stack.pop().unwrap();
         let format_str_literal = stack.pop().unwrap();
         let formatter = match format_str_literal {
           Literal::String(format_str) => Format::parse(&format_str).map_err(|e| e.to_string()),
-          _ => Err(String::from("Expected String literal at first 'Format(arg1, arg2)' argument.")),
+          _ => Err(String::from(
+            "Expected String literal at first 'Format(arg1, arg2)' argument.",
+          )),
         }?;
         formatter.format(val_literal).map(Literal::String)
-      },
+      }
       Func::FormatOpt => {
         let val_literal = stack.pop().unwrap();
         let null_literal = stack.pop().unwrap();
         let format_str_literal = stack.pop().unwrap();
         match val_literal {
-          Literal::Opt(opt) =>
-            match opt {
-              None => Ok(null_literal), // We should check that this is a String...
-              Some(val_literal) => {
-                let formatter = match format_str_literal {
-                  Literal::String(format_str) => Format::parse(&format_str).map_err(|e| e.to_string()),
-                  _ => Err(String::from("Expected String literal at first 'FormatOpt(arg1, arg2, arg3)' argument.")),
-                }?;
-                formatter.format(*val_literal).map(Literal::String)
-              },
-            },
+          Literal::Opt(opt) => match opt {
+            None => Ok(null_literal), // We should check that this is a String...
+            Some(val_literal) => {
+              let formatter = match format_str_literal {
+                Literal::String(format_str) => {
+                  Format::parse(&format_str).map_err(|e| e.to_string())
+                }
+                _ => Err(String::from(
+                  "Expected String literal at first 'FormatOpt(arg1, arg2, arg3)' argument.",
+                )),
+              }?;
+              formatter.format(*val_literal).map(Literal::String)
+            }
+          },
           Literal::Null => Ok(null_literal), // For debug purpose only (since when evaluating we know if null or not...
           _ => {
             // For debug purpose only (since when evaluating we know if null or not...
             let formatter = match format_str_literal {
               Literal::String(format_str) => Format::parse(&format_str).map_err(|e| e.to_string()),
-              _ => Err(String::from("Expected String literal at first 'FormatOpt(arg1, arg2, arg3)' argument.")),
+              _ => Err(String::from(
+                "Expected String literal at first 'FormatOpt(arg1, arg2, arg3)' argument.",
+              )),
             }?;
             formatter.format(val_literal).map(Literal::String)
-          }
-          // _ => Err(String::from("Optional String literal expected as last 'FormatOpt(arg1, arg2, arg3)' argument.")),
+          } // _ => Err(String::from("Optional String literal expected as last 'FormatOpt(arg1, arg2, arg3)' argument.")),
         }
-      },
+      }
       Func::JName => {
         let dec_deg = stack.pop().unwrap();
         let ra_deg = stack.pop().unwrap();
         let fmt = stack.pop().unwrap();
         jname(&fmt, &ra_deg, &dec_deg)
-      },
+      }
+      Func::Hpx => {
+        let dec_deg = stack.pop().unwrap();
+        let ra_deg = stack.pop().unwrap();
+        let depth = stack.pop().unwrap();
+        hpx(&depth, &ra_deg, &dec_deg)
+      }
       Func::Jd2Mjd => exec_1arg_f64(&stack.pop().unwrap(), jd2mjd),
       Func::Mjd2Jd => exec_1arg_f64(&stack.pop().unwrap(), mjd2jd),
       Func::Mjd2JulianEpoch => exec_1arg_f64(&stack.pop().unwrap(), mjd2julian_epoch),
@@ -363,16 +424,23 @@ impl<'a> Operator<'a> for Func {
         let dec1_rad = stack.pop().unwrap();
         let ra1_rad = stack.pop().unwrap();
         haversine(&ra1_rad, &dec1_rad, &ra2_rad, &dec2_rad)
-      },
+      }
       Func::PmPropagate => {
         let epoch_diff_yr = stack.pop().unwrap();
         let pmde_mas_per_yr = stack.pop().unwrap();
         let pmra_mas_per_yr = stack.pop().unwrap();
         let de_deg = stack.pop().unwrap();
         let ra_deg = stack.pop().unwrap();
-        pm_propagate(&ra_deg,  &de_deg, &pmra_mas_per_yr, &pmde_mas_per_yr, &epoch_diff_yr)
+        pm_propagate(
+          &ra_deg,
+          &de_deg,
+          &pmra_mas_per_yr,
+          &pmde_mas_per_yr,
+          &epoch_diff_yr,
+        )
       }
-    }.map(|res| stack.push(res))
+    }
+    .map(|res| stack.push(res))
   }
 
   fn try_eval_literal(&mut self, stack: &mut Vec<Token<'a>>) -> Result<bool, String> {
@@ -382,16 +450,15 @@ impl<'a> Operator<'a> for Func {
         if let Token::Literal(literal) = &token {
           let res_literal = match &self {
             // Should have a look here: https://crates.io/crates/conv
-            Func::Abs =>
-              match literal {
-                Literal::I8(v) => Ok(Literal::I8((*v).abs())),
-                Literal::I16(v) => Ok(Literal::I16((*v).abs())),
-                Literal::I32(v) => Ok(Literal::I32((*v).abs())),
-                Literal::I64(v) => Ok(Literal::I64((*v).abs())),
-                Literal::F32(v) => Ok(Literal::F32((*v).abs())),
-                Literal::F64(v) => Ok(Literal::F64((*v).abs())),
-                _ => Err(format!("No 'abs' function for type {:?}", literal))
-              },
+            Func::Abs => match literal {
+              Literal::I8(v) => Ok(Literal::I8((*v).abs())),
+              Literal::I16(v) => Ok(Literal::I16((*v).abs())),
+              Literal::I32(v) => Ok(Literal::I32((*v).abs())),
+              Literal::I64(v) => Ok(Literal::I64((*v).abs())),
+              Literal::F32(v) => Ok(Literal::F32((*v).abs())),
+              Literal::F64(v) => Ok(Literal::F64((*v).abs())),
+              _ => Err(format!("No 'abs' function for type {:?}", literal)),
+            },
             Func::Sqrt => exec_float_arg(literal, |f| f.sqrt(), |d| d.sqrt()),
             Func::Exp => exec_float_arg(literal, |f| f.exp(), |d| d.exp()),
             Func::Ln => exec_float_arg(literal, |f| f.ln(), |d| d.ln()),
@@ -430,7 +497,7 @@ impl<'a> Operator<'a> for Func {
             Func::Mjd2Jd => exec_1arg_f64(literal, mjd2jd),
             Func::Mjd2JulianEpoch => exec_1arg_f64(literal, mjd2julian_epoch),
             Func::JulianEpoch2Mjd => exec_1arg_f64(literal, julian_epoch2mjd),
-            _ => unreachable!()
+            _ => unreachable!(),
           }?;
           stack.pop();
           stack.push(Token::Literal(res_literal));
@@ -445,16 +512,30 @@ impl<'a> Operator<'a> for Func {
       if let (Some(l_token), Some(r_token)) = (stack.top1().clone(), stack.top().clone()) {
         if let (Token::Literal(l_literal), Token::Literal(r_literal)) = (l_token, r_token) {
           let res_literal = match &self {
-            Func::Pow => exec_float_args(&l_literal, &r_literal, |f1, f2| f1.powf(f2), |d1, d2| d1.powf(d2)),
-            Func::Atan2 => exec_float_args(&l_literal, &r_literal, |f1, f2| f1.atan2(f2), |d1, d2| d1.atan2(d2)),
+            Func::Pow => exec_float_args(
+              &l_literal,
+              &r_literal,
+              |f1, f2| f1.powf(f2),
+              |d1, d2| d1.powf(d2),
+            ),
+            Func::Atan2 => exec_float_args(
+              &l_literal,
+              &r_literal,
+              |f1, f2| f1.atan2(f2),
+              |d1, d2| d1.atan2(d2),
+            ),
             Func::Format => {
               let formatter = match l_literal {
-                Literal::String(format_str) => Format::parse(&format_str).map_err(|e| e.to_string()),
-                _ => Err(String::from("Expected String literal at first 'Format(arg1, arg2)' argument.")),
+                Literal::String(format_str) => {
+                  Format::parse(&format_str).map_err(|e| e.to_string())
+                }
+                _ => Err(String::from(
+                  "Expected String literal at first 'Format(arg1, arg2)' argument.",
+                )),
               }?;
               formatter.format(r_literal).map(Literal::String)
-            },
-            _ => unreachable!()
+            }
+            _ => unreachable!(),
           }?;
           stack.pop();
           stack.pop();
@@ -467,8 +548,11 @@ impl<'a> Operator<'a> for Func {
         Err(String::from("Expected: 2 tokens. Actual: stack too short."))
       }
     } else if np == 3 {
-      if let (Some(t1), Some(t2), Some(t3)) =
-        (stack.topn(2).clone(), stack.top1().clone(), stack.top().clone()) {
+      if let (Some(t1), Some(t2), Some(t3)) = (
+        stack.topn(2).clone(),
+        stack.top1().clone(),
+        stack.top().clone(),
+      ) {
         if let (Token::Literal(l1), Token::Literal(l2), Token::Literal(l3)) = (t1, t2, t3) {
           let res_literal = match &self {
             Func::JName => jname(&l1, &l2, &l3),
@@ -478,7 +562,7 @@ impl<'a> Operator<'a> for Func {
               let format_str_literal = l1;
               match val_literal {
                 Literal::Null => Ok(null_literal),
-                Literal::Opt(opt) =>
+                Literal::Opt(opt) => {
                   match opt {
                     None => Ok(null_literal), // We should check that this is a String...
                     Some(val_literal) => {
@@ -487,18 +571,23 @@ impl<'a> Operator<'a> for Func {
                         _ => Err(String::from("Expected String literal at first 'FormatOpt(arg1, arg2, arg3)' argument.")),
                       }?;
                       formatter.format(*val_literal).map(Literal::String)
-                    },
-                  },
+                    }
+                  }
+                }
                 _ => {
                   let formatter = match format_str_literal {
-                    Literal::String(format_str) => Format::parse(&format_str).map_err(|e| e.to_string()),
-                    _ => Err(String::from("Expected String literal at first 'FormatOpt(arg1, arg2, arg3)' argument.")),
+                    Literal::String(format_str) => {
+                      Format::parse(&format_str).map_err(|e| e.to_string())
+                    }
+                    _ => Err(String::from(
+                      "Expected String literal at first 'FormatOpt(arg1, arg2, arg3)' argument.",
+                    )),
                   }?;
                   formatter.format(val_literal).map(Literal::String)
                 }
               }
-            },
-            _ => unreachable!()
+            }
+            _ => unreachable!(),
           }?;
           stack.popn(3);
           stack.push(Token::Literal(res_literal));
@@ -510,12 +599,18 @@ impl<'a> Operator<'a> for Func {
         Err(String::from("Expected: 2 tokens. Actual: stack too short."))
       }
     } else if np == 4 {
-      if let (Some(t1), Some(t2), Some(t3), Some(t4)) =
-      (stack.topn(3).clone(), stack.topn(2).clone(), stack.top1().clone(), stack.top().clone()) {
-        if let (Token::Literal(l1), Token::Literal(l2), Token::Literal(l3), Token::Literal(l4)) = (t1, t2, t3, t4) {
+      if let (Some(t1), Some(t2), Some(t3), Some(t4)) = (
+        stack.topn(3).clone(),
+        stack.topn(2).clone(),
+        stack.top1().clone(),
+        stack.top().clone(),
+      ) {
+        if let (Token::Literal(l1), Token::Literal(l2), Token::Literal(l3), Token::Literal(l4)) =
+          (t1, t2, t3, t4)
+        {
           let res_literal = match &self {
             Func::Haversine => haversine(&l1, &l2, &l3, &l4),
-            _ => unreachable!()
+            _ => unreachable!(),
           }?;
           stack.popn(4);
           stack.push(Token::Literal(res_literal));
@@ -527,12 +622,24 @@ impl<'a> Operator<'a> for Func {
         Err(String::from("Expected: 4 tokens. Actual: stack too short."))
       }
     } else if np == 5 {
-      if let (Some(t1), Some(t2), Some(t3), Some(t4), Some(t5)) =
-      (stack.topn(4).clone(), stack.topn(3).clone(), stack.topn(2).clone(), stack.top1().clone(), stack.top().clone()) {
-        if let (Token::Literal(l1), Token::Literal(l2), Token::Literal(l3), Token::Literal(l4), Token::Literal(l5)) = (t1, t2, t3, t4, t5) {
+      if let (Some(t1), Some(t2), Some(t3), Some(t4), Some(t5)) = (
+        stack.topn(4).clone(),
+        stack.topn(3).clone(),
+        stack.topn(2).clone(),
+        stack.top1().clone(),
+        stack.top().clone(),
+      ) {
+        if let (
+          Token::Literal(l1),
+          Token::Literal(l2),
+          Token::Literal(l3),
+          Token::Literal(l4),
+          Token::Literal(l5),
+        ) = (t1, t2, t3, t4, t5)
+        {
           let res_literal = match &self {
             Func::PmPropagate => pm_propagate(&l1, &l2, &l3, &l4, &l5),
-            _ => unreachable!()
+            _ => unreachable!(),
           }?;
           stack.popn(5);
           stack.push(Token::Literal(res_literal));
@@ -551,72 +658,73 @@ impl<'a> Operator<'a> for Func {
 }
 
 fn exec_parse_arg<T>(arg: &Literal) -> Result<Literal, String>
-  where
-    T: FromStr + Into<Literal> + Default
+where
+  T: FromStr + Into<Literal> + Default,
 {
   match arg {
-    Literal::String(v) => Ok(
-      T::from_str(v.as_str()).unwrap_or_default().into()
-    ),
-    Literal::Opt(opt) =>
-      match opt {
-        None => Ok(T::default().into()),
-        Some(l) => exec_parse_arg::<T>(l),
-      }
-    _ => Err(format!("Parse. Expected: String or OptString. Actual: {:?}", arg)),
+    Literal::String(v) => Ok(T::from_str(v.as_str()).unwrap_or_default().into()),
+    Literal::Opt(opt) => match opt {
+      None => Ok(T::default().into()),
+      Some(l) => exec_parse_arg::<T>(l),
+    },
+    _ => Err(format!(
+      "Parse. Expected: String or OptString. Actual: {:?}",
+      arg
+    )),
   }
 }
 
 fn exec_parse_opt_arg<T>(arg: &Literal) -> Result<Literal, String>
-  where
-    T: FromStr + Into<Literal> //+ Default
+where
+  T: FromStr + Into<Literal>, //+ Default
 {
   match arg {
-    Literal::String(v) => Ok(Literal::Opt(T::from_str(v.as_str()).ok().map(|p| p.into().into()))),
-    Literal::Opt(opt) =>
-      match opt {
-        None => Ok(Literal::Opt(None)),
-        Some(l) => exec_parse_opt_arg::<T>(l),
-      }
-    _ => Err(format!("Parse. Expected: String or OptString. Actual: {:?}", arg)),
+    Literal::String(v) => Ok(Literal::Opt(
+      T::from_str(v.as_str()).ok().map(|p| p.into().into()),
+    )),
+    Literal::Opt(opt) => match opt {
+      None => Ok(Literal::Opt(None)),
+      Some(l) => exec_parse_opt_arg::<T>(l),
+    },
+    _ => Err(format!(
+      "Parse. Expected: String or OptString. Actual: {:?}",
+      arg
+    )),
   }
 }
 
-fn exec_float_arg<F, D>(arg: &Literal, f:  F, d: D) -> Result<Literal, String>
-  where
-    F: Fn(f32) -> f32,
-    D: Fn(f64) -> f64,
+fn exec_float_arg<F, D>(arg: &Literal, f: F, d: D) -> Result<Literal, String>
+where
+  F: Fn(f32) -> f32,
+  D: Fn(f64) -> f64,
 {
   match arg {
     Literal::F32(v) => Ok(Literal::F32(f(*v))),
     Literal::F64(v) => Ok(Literal::F64(d(*v))),
-    Literal::Opt(opt) =>
-      match opt {
-        None => Ok(Literal::Opt(None)),
-        Some(l) => exec_float_arg(l, f, d),
-      }
+    Literal::Opt(opt) => match opt {
+      None => Ok(Literal::Opt(None)),
+      Some(l) => exec_float_arg(l, f, d),
+    },
     _ => Ok(Literal::F64(d(to_f64(arg)?))),
   }
 }
 
-fn exec_float_args<F, D>(left: &Literal, right: &Literal, f:  F, d: D) -> Result<Literal, String>
-  where
-    F: Fn(f32, f32) -> f32,
-    D: Fn(f64, f64) -> f64,
+fn exec_float_args<F, D>(left: &Literal, right: &Literal, f: F, d: D) -> Result<Literal, String>
+where
+  F: Fn(f32, f32) -> f32,
+  D: Fn(f64, f64) -> f64,
 {
   match (left, right) {
     (Literal::F32(l), Literal::F32(r)) => Ok(Literal::F32(f(*l, *r))),
     (Literal::F64(l), Literal::F64(r)) => Ok(Literal::F64(d(*l, *r))),
-    (Literal::Opt(opt_l), _) =>
-      match opt_l {
-        None => Ok(Literal::Opt(None)),
-        Some(l_l) => exec_float_args(l_l, right, f, d),
-      },
-    (_, Literal::Opt(opt_r)) =>
-      match opt_r {
-        None => Ok(Literal::Opt(None)),
-        Some(l_r) => exec_float_args(left, l_r, f, d),
-      },
+    (Literal::Opt(opt_l), _) => match opt_l {
+      None => Ok(Literal::Opt(None)),
+      Some(l_l) => exec_float_args(l_l, right, f, d),
+    },
+    (_, Literal::Opt(opt_r)) => match opt_r {
+      None => Ok(Literal::Opt(None)),
+      Some(l_r) => exec_float_args(left, l_r, f, d),
+    },
     (Literal::F64(l), _) => Ok(Literal::F64(d(*l, to_f64(right)?))),
     (_, Literal::F64(r)) => Ok(Literal::F64(d(to_f64(left)?, *r))),
     (Literal::F32(l), _) => Ok(Literal::F32(f(*l, to_f32(right)?))),
@@ -626,17 +734,16 @@ fn exec_float_args<F, D>(left: &Literal, right: &Literal, f:  F, d: D) -> Result
 }
 
 fn exec_1arg_f64<D>(arg: &Literal, d: D) -> Result<Literal, String>
-  where
-    D: Fn(f64) -> f64,
+where
+  D: Fn(f64) -> f64,
 {
   match arg {
     Literal::F32(v) => Ok(Literal::F64(d(*v as f64))),
     Literal::F64(v) => Ok(Literal::F64(d(*v))),
-    Literal::Opt(opt) =>
-      match opt {
-        None => Ok(Literal::Opt(None)),
-        Some(l) => exec_1arg_f64(l, d),
-      }
+    Literal::Opt(opt) => match opt {
+      None => Ok(Literal::Opt(None)),
+      Some(l) => exec_1arg_f64(l, d),
+    },
     _ => Ok(Literal::F64(d(to_f64(arg)?))),
   }
 }
@@ -651,7 +758,7 @@ fn to_f32(arg: &Literal) -> Result<f32, String> {
     Literal::I16(v) => Ok((*v) as f32),
     Literal::I32(v) => Ok((*v) as f32),
     Literal::I64(v) => Ok((*v) as f32),
-    _ => Err(format!("Datatype {:?} can't be cast to f32!", arg))
+    _ => Err(format!("Datatype {:?} can't be cast to f32!", arg)),
   }
 }
 
@@ -665,7 +772,27 @@ fn to_f64(arg: &Literal) -> Result<f64, String> {
     Literal::I16(v) => Ok((*v) as f64),
     Literal::I32(v) => Ok((*v) as f64),
     Literal::I64(v) => Ok((*v) as f64),
-    _ => Err(format!("Datatype {:?} can't be cast to f64!", arg))
+    _ => Err(format!("Datatype {:?} can't be cast to f64!", arg)),
+  }
+}
+
+fn get_opt_u8(arg: &Literal) -> Result<Option<u8>, String> {
+  match arg {
+    Literal::U8(v) => Ok(Some(*v)),
+    Literal::U16(v) => Ok(Some((*v) as u8)),
+    Literal::U32(v) => Ok(Some((*v) as u8)),
+    Literal::U64(v) => Ok(Some((*v) as u8)),
+    Literal::I8(v) => Ok(Some((*v) as u8)),
+    Literal::I16(v) => Ok(Some((*v) as u8)),
+    Literal::I32(v) => Ok(Some((*v) as u8)),
+    Literal::I64(v) => Ok(Some((*v) as u8)),
+    Literal::F32(v) => Ok(Some((*v) as u8)),
+    Literal::F64(v) => Ok(Some((*v) as u8)),
+    Literal::Opt(opt) => match opt {
+      Some(l) => get_opt_u8(l),
+      None => Ok(None),
+    },
+    _ => Err(format!("Datatype {:?} can't be cast to f64!", arg)),
   }
 }
 
@@ -681,15 +808,13 @@ fn get_opt_f64(arg: &Literal) -> Result<Option<f64>, String> {
     Literal::I64(v) => Ok(Some((*v) as f64)),
     Literal::F32(v) => Ok(Some((*v) as f64)),
     Literal::F64(v) => Ok(Some(*v)),
-    Literal::Opt(opt) =>
-      match opt {
-        Some(l) => get_opt_f64(l),
-        None => Ok(None),
-      },
-    _ => Err(format!("Datatype {:?} can't be cast to f64!", arg))
+    Literal::Opt(opt) => match opt {
+      Some(l) => get_opt_f64(l),
+      None => Ok(None),
+    },
+    _ => Err(format!("Datatype {:?} can't be cast to f64!", arg)),
   }
 }
-
 
 // Astrometrical functions
 
@@ -719,33 +844,59 @@ pub fn jname(fmt: &Literal, ra_deg: &Literal, dec_deg: &Literal) -> Result<Liter
   let jnfmt = JNameFmt::from_str(&fmt.to_string()).map_err(|e| e.to_string())?;
   match (get_opt_f64(ra_deg)?, get_opt_f64(dec_deg)?) {
     (Some(ra_deg), Some(dec_deg)) => Ok(Literal::String(jnfmt.to_str(ra_deg, dec_deg))),
-    _ => Ok(Literal::Opt(None))
+    _ => Ok(Literal::Opt(None)),
   }
 }
 
-fn haversine(ra1_deg: &Literal, dec1_deg: &Literal, ra2_deg: &Literal, dec2_deg: &Literal) -> Result<Literal, String> {
+pub fn hpx(depth: &Literal, ra_deg: &Literal, dec_deg: &Literal) -> Result<Literal, String> {
+  // fmt.to_string ok since Literal implements Display
+  get_opt_u8(depth).and_then(|depth_opt| match depth_opt {
+    Some(depth) => match (get_opt_f64(ra_deg)?, get_opt_f64(dec_deg)?) {
+      (Some(ra_deg), Some(dec_deg)) => Ok(Literal::U64(hash(
+        depth,
+        ra_deg.to_radians(),
+        dec_deg.to_radians(),
+      ))),
+      _ => Ok(Literal::Opt(None)),
+    },
+    None => Ok(Literal::Opt(None)),
+  })
+}
+
+fn haversine(
+  ra1_deg: &Literal,
+  dec1_deg: &Literal,
+  ra2_deg: &Literal,
+  dec2_deg: &Literal,
+) -> Result<Literal, String> {
   let ra1_deg = get_opt_f64(ra1_deg)?;
   let dec1_deg = get_opt_f64(dec1_deg)?;
   let ra2_deg = get_opt_f64(ra2_deg)?;
   let dec2_deg = get_opt_f64(dec2_deg)?;
   match (ra1_deg, dec1_deg, ra2_deg, dec2_deg) {
-    (Some(ra1_deg), Some(dec1_deg), Some(ra2_deg), Some(dec2_deg))
-      => Ok(Literal::F64(haversine_dist_deg(ra1_deg, dec1_deg, ra2_deg, dec2_deg))),
-    _ => Ok(Literal::Opt(None))
+    (Some(ra1_deg), Some(dec1_deg), Some(ra2_deg), Some(dec2_deg)) => Ok(Literal::F64(
+      haversine_dist_deg(ra1_deg, dec1_deg, ra2_deg, dec2_deg),
+    )),
+    _ => Ok(Literal::Opt(None)),
   }
 }
 
-pub fn haversine_dist_deg(p1_lon_deg: f64, p1_lat_deg: f64, p2_lon_deg: f64, p2_lat_deg: f64) -> f64 {
+pub fn haversine_dist_deg(
+  p1_lon_deg: f64,
+  p1_lat_deg: f64,
+  p2_lon_deg: f64,
+  p2_lat_deg: f64,
+) -> f64 {
   haversine_dist(
-    p1_lon_deg.to_radians(), p1_lat_deg.to_radians(),
-    p2_lon_deg.to_radians(), p2_lat_deg.to_radians()
+    p1_lon_deg.to_radians(),
+    p1_lat_deg.to_radians(),
+    p2_lon_deg.to_radians(),
+    p2_lat_deg.to_radians(),
   )
 }
 
 pub fn haversine_dist(p1_lon: f64, p1_lat: f64, p2_lon: f64, p2_lat: f64) -> f64 {
-  let shs = squared_half_segment(
-    p2_lon - p1_lon, p2_lat - p1_lat,
-    p1_lat.cos(), p2_lat.cos());
+  let shs = squared_half_segment(p2_lon - p1_lon, p2_lat - p1_lat, p1_lat.cos(), p2_lat.cos());
   sphe_dist(shs)
 }
 
@@ -765,13 +916,12 @@ fn squared_half_segment(dlon: f64, dlat: f64, cos_lat1: f64, cos_lat2: f64) -> f
   (0.5 * dlat).sin().powi(2) + cos_lat1 * cos_lat2 * (0.5 * dlon).sin().powi(2)
 }
 
-
 fn pm_propagate(
   ra_deg: &Literal,
   de_deg: &Literal,
   pmra_mas_per_yr: &Literal,
   pmdec_mas_per_yr: &Literal,
-  delta_epoch_yr: &Literal
+  delta_epoch_yr: &Literal,
 ) -> Result<Literal, String> {
   let ra_deg = get_opt_f64(ra_deg)?;
   let de_deg = get_opt_f64(de_deg)?;
@@ -779,13 +929,16 @@ fn pm_propagate(
   let pmdec_mas_yr = get_opt_f64(pmdec_mas_per_yr)?;
   let delta_epoch_yr = get_opt_f64(delta_epoch_yr)?;
   match (ra_deg, de_deg, pmra_mas_yr, pmdec_mas_yr, delta_epoch_yr) {
-    (Some(ra_deg), Some(de_deg), Some(pmra_mas_yr), Some(pmdec_mas_yr), Some(delta_epoch_yr))
-    => {
-      Ok(Literal::Array2xF64(
-        pm_propagate_usual_units(ra_deg, de_deg, pmra_mas_yr, pmdec_mas_yr, delta_epoch_yr)
-      ))
-    },
-    _ => Ok(Literal::Opt(None))
+    (Some(ra_deg), Some(de_deg), Some(pmra_mas_yr), Some(pmdec_mas_yr), Some(delta_epoch_yr)) => {
+      Ok(Literal::Array2xF64(pm_propagate_usual_units(
+        ra_deg,
+        de_deg,
+        pmra_mas_yr,
+        pmdec_mas_yr,
+        delta_epoch_yr,
+      )))
+    }
+    _ => Ok(Literal::Opt(None)),
   }
 }
 
@@ -794,7 +947,7 @@ pub fn pm_propagate_usual_units(
   de_deg: f64,
   pmra_mas_per_yr: f64,
   pmdec_mas_per_yr: f64,
-  delta_epoch_yr: f64
+  delta_epoch_yr: f64,
 ) -> [f64; 2] {
   let coo = Coo::from_deg(ra_deg, de_deg);
   let pm = PM::from_mas_per_year(pmra_mas_per_yr, pmdec_mas_per_yr);
@@ -802,7 +955,6 @@ pub fn pm_propagate_usual_units(
   let new_coo = chepoch::pm_propagate(&coo, &pm, epoch_diff);
   [new_coo.lon.to_degrees(), new_coo.lat.to_degrees()]
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -812,8 +964,17 @@ mod tests {
   #[test]
   fn test_func() {
     assert_eq!(Func::parse::<VerboseError<_>>("pow("), Ok(("(", Func::Pow)));
-    assert_eq!(Func::parse::<VerboseError<_>>("pow ("), Ok(("(", Func::Pow)));
-    assert_eq!(Func::parse::<VerboseError<_>>("pow  ("), Ok(("(", Func::Pow)));
-    assert_eq!(Func::parse::<VerboseError<_>>("toRadians ("), Ok(("(", Func::ToRadians)));
+    assert_eq!(
+      Func::parse::<VerboseError<_>>("pow ("),
+      Ok(("(", Func::Pow))
+    );
+    assert_eq!(
+      Func::parse::<VerboseError<_>>("pow  ("),
+      Ok(("(", Func::Pow))
+    );
+    assert_eq!(
+      Func::parse::<VerboseError<_>>("toRadians ("),
+      Ok(("(", Func::ToRadians))
+    );
   }
 }

@@ -1,36 +1,36 @@
-
-use std::str::FromStr;
-use std::iter::{Rev, Peekable};
-use std::slice::Iter;
-use std::ops::{Div, Add, Sub, Mul, Rem, Neg};
-use std::ops::{BitAnd, BitOr, BitXor, Shl, Shr};
+use std::{
+  iter::{Peekable, Rev},
+  ops::{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Rem, Shl, Shr, Sub},
+  slice::Iter,
+  str::FromStr,
+};
 
 use astrometry::{
   jname::JNameFmt,
-  time::{jd2mjd, mjd2jd, julian_epoch2mjd, mjd2julian_epoch}
+  time::{jd2mjd, julian_epoch2mjd, mjd2jd, mjd2julian_epoch},
 };
-
+use cdshealpix::nested::hash;
 
 use super::{
-  Token,
-  var::Variable,
-  fmt::Format,
-  cast::Cast,
-  table::{Table, Row},
-  literal::Literal,
-  var_func::VarFunc,
-  fieldtype::FieldType,
-  func::{Func, haversine_dist_deg, pm_propagate_usual_units},
+  arithmetic_op::{ArithmeticOperator, Pow, UnaryArithmeticOperator},
   bitwise_op::BitOperator,
-  logical_op::{UnaryLogicalOperator, LogicalOperator},
+  cast::Cast,
+  fieldtype::FieldType,
+  fmt::Format,
+  func::{haversine_dist_deg, pm_propagate_usual_units, Func},
+  literal::Literal,
+  logical_op::{LogicalOperator, UnaryLogicalOperator},
   relational_op::{RelationalOperator, UnaryRelationalOperator},
-  arithmetic_op::{ArithmeticOperator, UnaryArithmeticOperator, Pow}
+  table::{Row, Table},
+  var::Variable,
+  var_func::VarFunc,
+  Token,
 };
 
 /*
 We could try to use this see if we spare time (actually not calling a function when constant)!!
 enum ConstOrFn<C, T>
-  where 
+  where
     C: Row {
   Const(T),
   Func(Box<dyn Fn(&C) -> T>)
@@ -65,7 +65,7 @@ pub enum Node<C: Row> {
   OptF32(Box<dyn Fn(&C) -> Option<f32> + Sync + Send>),
   OptF64(Box<dyn Fn(&C) -> Option<f64> + Sync + Send>),
   OptString(Box<dyn Fn(&C) -> Option<String> + Sync + Send>),
-  OptArray2xF64(Box<dyn Fn(&C) -> Option<[f64; 2]> + Sync + Send>)
+  OptArray2xF64(Box<dyn Fn(&C) -> Option<[f64; 2]> + Sync + Send>),
 }
 
 macro_rules! cast_fn {
@@ -109,10 +109,9 @@ macro_rules! cast_fn {
 }
 
 impl<C: 'static + Row> Node<C> {
-
   pub fn is_opt(&self) -> bool {
     match self {
-      Node::OptBool(_) 
+      Node::OptBool(_)
       | Node::OptChar(_)
       | Node::OptU8(_)
       | Node::OptU16(_)
@@ -144,7 +143,10 @@ impl<C: 'static + Row> Node<C> {
       Node::F32(_) => FieldType::F32,
       Node::F64(_) => FieldType::F64,
       Node::String(_) => FieldType::String,
-      Node::Array2xF64(_) => FieldType::Array { len: 2, atype: Box::new(FieldType::F64) },
+      Node::Array2xF64(_) => FieldType::Array {
+        len: 2,
+        atype: Box::new(FieldType::F64),
+      },
       Node::OptBool(_) => FieldType::Opt(Box::new(FieldType::Bool)),
       Node::OptChar(_) => FieldType::Opt(Box::new(FieldType::Char)),
       Node::OptU8(_) => FieldType::Opt(Box::new(FieldType::U8)),
@@ -158,9 +160,10 @@ impl<C: 'static + Row> Node<C> {
       Node::OptF32(_) => FieldType::Opt(Box::new(FieldType::F32)),
       Node::OptF64(_) => FieldType::Opt(Box::new(FieldType::F64)),
       Node::OptString(_) => FieldType::Opt(Box::new(FieldType::String)),
-      Node::OptArray2xF64(_) => FieldType::Opt(Box::new(
-        FieldType::Array { len: 2, atype: Box::new(FieldType::F64)})
-      ),
+      Node::OptArray2xF64(_) => FieldType::Opt(Box::new(FieldType::Array {
+        len: 2,
+        atype: Box::new(FieldType::F64),
+      })),
     }
   }
 
@@ -183,7 +186,7 @@ impl<C: 'static + Row> Node<C> {
       Node::OptBool(_)
       | Node::OptChar(_)
       | Node::OptU8(_)
-      | Node::OptU16(_) 
+      | Node::OptU16(_)
       | Node::OptU32(_)
       | Node::OptU64(_)
       | Node::OptI8(_)
@@ -191,13 +194,12 @@ impl<C: 'static + Row> Node<C> {
       | Node::OptI32(_)
       | Node::OptI64(_)
       | Node::OptF32(_)
-      | Node::OptF64(_) 
+      | Node::OptF64(_)
       | Node::OptString(_)
-      | Node::OptArray2xF64(_)
-      => Ok(self),
+      | Node::OptArray2xF64(_) => Ok(self),
     }
   }
-  
+
   fn into_f64(self) -> Result<Node<C>, String> {
     // Could now be replace by cast_f64?
     match self {
@@ -221,11 +223,11 @@ impl<C: 'static + Row> Node<C> {
       Node::OptI64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| r as f64)))),
       Node::OptF32(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| r as f64)))),
       Node::OptF64(f) => Ok(Node::OptF64(f)),
-      _ => Err(String::from("Unable to transform Node into Node of f64"))
+      _ => Err(String::from("Unable to transform Node into Node of f64")),
     }
   }
 
-  fn into_f32(self) -> Result<Node<C>, String>{
+  fn into_f32(self) -> Result<Node<C>, String> {
     match self {
       Node::U8(f) => Ok(Node::F32(Box::new(move |row| f(row) as f32))),
       Node::U16(f) => Ok(Node::F32(Box::new(move |row| f(row) as f32))),
@@ -245,11 +247,11 @@ impl<C: 'static + Row> Node<C> {
       Node::OptI32(f) => Ok(Node::OptF32(Box::new(move |row| f(row).map(|r| r as f32)))),
       Node::OptI64(f) => Ok(Node::OptF32(Box::new(move |row| f(row).map(|r| r as f32)))),
       Node::OptF32(f) => Ok(Node::OptF32(f)),
-      _ => Err(String::from("Unable to transform Node into Node of f32"))
+      _ => Err(String::from("Unable to transform Node into Node of f32")),
     }
   }
 
-  fn into_i64(self) -> Result<Node<C>, String>{
+  fn into_i64(self) -> Result<Node<C>, String> {
     match self {
       Node::U8(f) => Ok(Node::I64(Box::new(move |row| f(row) as i64))),
       Node::U16(f) => Ok(Node::I64(Box::new(move |row| f(row) as i64))),
@@ -267,10 +269,10 @@ impl<C: 'static + Row> Node<C> {
       Node::OptI16(f) => Ok(Node::OptI64(Box::new(move |row| f(row).map(|r| r as i64)))),
       Node::OptI32(f) => Ok(Node::OptI64(Box::new(move |row| f(row).map(|r| r as i64)))),
       Node::OptI64(f) => Ok(Node::OptI64(f)),
-      _ => Err(String::from("Unable to transform Node into Node of i64"))
+      _ => Err(String::from("Unable to transform Node into Node of i64")),
     }
   }
-  
+
   fn into_i32(self) -> Result<Node<C>, String> {
     match self {
       Node::U8(f) => Ok(Node::I32(Box::new(move |row| f(row) as i32))),
@@ -287,7 +289,7 @@ impl<C: 'static + Row> Node<C> {
       Node::OptI8(f) => Ok(Node::OptI32(Box::new(move |row| f(row).map(|r| r as i32)))),
       Node::OptI16(f) => Ok(Node::OptI32(Box::new(move |row| f(row).map(|r| r as i32)))),
       Node::OptI32(f) => Ok(Node::OptI32(f)),
-      _ => Err(String::from("Unable to transform Node into Node of i32"))
+      _ => Err(String::from("Unable to transform Node into Node of i32")),
     }
   }
 
@@ -303,11 +305,11 @@ impl<C: 'static + Row> Node<C> {
       // Node::OptU16(f) => Ok(Node::OptI32(Box::new(move |row| f(row).map(|r| r as i32)))),
       Node::OptI8(f) => Ok(Node::OptI16(Box::new(move |row| f(row).map(|r| r as i16)))),
       Node::OptI16(f) => Ok(Node::OptI16(Box::new(move |row| f(row).map(|r| r as i16)))),
-      _ => Err(String::from("Unable to transform Node into Node of i16"))
+      _ => Err(String::from("Unable to transform Node into Node of i16")),
     }
   }
-  
-  fn into_u64(self) -> Result<Node<C>, String>{
+
+  fn into_u64(self) -> Result<Node<C>, String> {
     match self {
       Node::U8(f) => Ok(Node::U64(Box::new(move |row| f(row) as u64))),
       Node::U16(f) => Ok(Node::U64(Box::new(move |row| f(row) as u64))),
@@ -317,10 +319,10 @@ impl<C: 'static + Row> Node<C> {
       Node::OptU16(f) => Ok(Node::OptU64(Box::new(move |row| f(row).map(|r| r as u64)))),
       Node::OptU32(f) => Ok(Node::OptU64(Box::new(move |row| f(row).map(|r| r as u64)))),
       Node::OptU64(f) => Ok(Node::OptU64(f)),
-      _ => Err(String::from("Unable to transform Node into Node of u64"))
+      _ => Err(String::from("Unable to transform Node into Node of u64")),
     }
   }
-  
+
   fn into_u32(self) -> Result<Node<C>, String> {
     match self {
       Node::U8(f) => Ok(Node::U32(Box::new(move |row| f(row) as u32))),
@@ -329,17 +331,31 @@ impl<C: 'static + Row> Node<C> {
       Node::OptU8(f) => Ok(Node::OptU32(Box::new(move |row| f(row).map(|r| r as u32)))),
       Node::OptU16(f) => Ok(Node::OptU32(Box::new(move |row| f(row).map(|r| r as u32)))),
       Node::OptU32(f) => Ok(Node::OptU32(f)),
-      _ => Err(String::from("Unable to transform Node into Node of u32"))
+      _ => Err(String::from("Unable to transform Node into Node of u32")),
     }
   }
 
-  fn into_u16(self) -> Result<Node<C>, String>{
+  fn into_u16(self) -> Result<Node<C>, String> {
     match self {
       Node::U8(f) => Ok(Node::U16(Box::new(move |row| f(row) as u16))),
       Node::U16(f) => Ok(Node::U16(f)),
       Node::OptU8(f) => Ok(Node::OptU16(Box::new(move |row| f(row).map(|r| r as u16)))),
       Node::OptU16(f) => Ok(Node::OptU16(f)),
-      _ => Err(String::from("Unable to transform Node into Node of u16"))
+      _ => Err(String::from("Unable to transform Node into Node of u16")),
+    }
+  }
+
+  fn into_u8(self) -> Result<Node<C>, String> {
+    match self {
+      Node::U8(f) => Ok(Node::U8(f)),
+      Node::U16(f) => Ok(Node::U8(Box::new(move |row| f(row) as u8))),
+      Node::U32(f) => Ok(Node::U8(Box::new(move |row| f(row) as u8))),
+      Node::U64(f) => Ok(Node::U8(Box::new(move |row| f(row) as u8))),
+      Node::OptU8(f) => Ok(Node::OptU8(f)),
+      Node::OptU16(f) => Ok(Node::OptU8(Box::new(move |row| f(row).map(|r| r as u8)))),
+      Node::OptU32(f) => Ok(Node::OptU8(Box::new(move |row| f(row).map(|r| r as u8)))),
+      Node::OptU64(f) => Ok(Node::OptU8(Box::new(move |row| f(row).map(|r| r as u8)))),
+      _ => Err(String::from("Unable to transform Node into Node of u16")),
     }
   }
 
@@ -347,7 +363,7 @@ impl<C: 'static + Row> Node<C> {
     let dt = self.get_type();
     match self {
       Node::Bool(f) => Ok(Node::Bool(Box::new(move |row| f(row)))),
-      Node::Char(f) => Ok(Node::Bool(Box::new(move |row| f(row)!= 'F'))),
+      Node::Char(f) => Ok(Node::Bool(Box::new(move |row| f(row) != 'F'))),
       Node::U8(f) => Ok(Node::Bool(Box::new(move |row| f(row) != 0))),
       Node::U16(f) => Ok(Node::Bool(Box::new(move |row| f(row) != 0))),
       Node::U32(f) => Ok(Node::Bool(Box::new(move |row| f(row) != 0))),
@@ -366,19 +382,33 @@ impl<C: 'static + Row> Node<C> {
       Node::OptI16(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r != 0)))),
       Node::OptI32(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r != 0)))),
       Node::OptI64(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r != 0)))),
-      _ => Err(format!("Datatype {:?} can't be cast to {}!", dt, std::any::type_name::<bool>()))
+      _ => Err(format!(
+        "Datatype {:?} can't be cast to {}!",
+        dt,
+        std::any::type_name::<bool>()
+      )),
     }
   }
   fn cast_as_char(self) -> Result<Node<C>, String> {
     let dt = self.get_type();
     match self {
-      Node::Bool(f) => Ok(Node::Char(Box::new(move |row| if f(row) { 'T'} else { 'F' }))),
+      Node::Bool(f) => Ok(Node::Char(Box::new(
+        move |row| if f(row) { 'T' } else { 'F' },
+      ))),
       Node::Char(f) => Ok(Node::Char(Box::new(move |row| f(row)))),
       Node::U8(f) => Ok(Node::Char(Box::new(move |row| f(row) as char))),
-      Node::OptBool(f) => Ok(Node::OptChar(Box::new(move |row| f(row).map(|r| if r { 'T'} else { 'F' })))),
+      Node::OptBool(f) => Ok(Node::OptChar(Box::new(move |row| {
+        f(row).map(|r| if r { 'T' } else { 'F' })
+      }))),
       Node::OptChar(f) => Ok(Node::OptChar(Box::new(move |row| f(row).map(|r| r)))),
-      Node::OptU8(f) => Ok(Node::OptChar(Box::new(move |row| f(row).map(|r| r as char)))),
-      _ => Err(format!("Datatype {:?} can't be cast to {}!", dt, std::any::type_name::<u8>()))
+      Node::OptU8(f) => Ok(Node::OptChar(Box::new(move |row| {
+        f(row).map(|r| r as char)
+      }))),
+      _ => Err(format!(
+        "Datatype {:?} can't be cast to {}!",
+        dt,
+        std::any::type_name::<u8>()
+      )),
     }
   }
   cast_fn!(cast_as_u8, u8, Node::U8, Node::OptU8, self);
@@ -423,28 +453,35 @@ impl<C: 'static + Row> Node<C> {
       Node::OptF32(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
       Node::OptF64(f) => Node::OptString(Box::new(move |row| f(row).map(|r| r.to_string()))),
       Node::OptString(f) => Node::OptString(f),
-      Node::OptArray2xF64(f) => Node::OptString(
-        Box::new(move |row| f(row).map(|a: [f64; 2]| format!("[{}, {}]", a[0], a[1])))),
+      Node::OptArray2xF64(f) => Node::OptString(Box::new(move |row| {
+        f(row).map(|a: [f64; 2]| format!("[{}, {}]", a[0], a[1]))
+      })),
     })
   }
 }
 
 pub trait NodeFrom: Sized {
-  fn node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Self + Sync + Send>) -> Node<C> ;
-  fn opt_node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Option<Self> + Sync + Send>) -> Node<C>;
+  fn node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Self + Sync + Send>) -> Node<C>;
+  fn opt_node_from<C: 'static + Row>(
+    boxed_closure: Box<dyn Fn(&C) -> Option<Self> + Sync + Send>,
+  ) -> Node<C>;
 }
 
 macro_rules! impl_node_from {
   ($value:path, $ovalue:path, $t:ty) => {
     impl NodeFrom for $t {
-      fn node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Self + Sync + Send>) -> Node<C> {
+      fn node_from<C: 'static + Row>(
+        boxed_closure: Box<dyn Fn(&C) -> Self + Sync + Send>,
+      ) -> Node<C> {
         $value(boxed_closure)
       }
-      fn opt_node_from<C: 'static + Row>(boxed_closure: Box<dyn Fn(&C) -> Option<Self> + Sync + Send >) -> Node<C> {
+      fn opt_node_from<C: 'static + Row>(
+        boxed_closure: Box<dyn Fn(&C) -> Option<Self> + Sync + Send>,
+      ) -> Node<C> {
         $ovalue(boxed_closure)
       }
     }
-  }
+  };
 }
 
 impl_node_from!(Node::Bool, Node::OptBool, bool);
@@ -477,56 +514,106 @@ fn get_cst_node<T: Table>(literal: &Literal) -> Result<Node<T::RowType>, String>
     Literal::F32(v) => Ok(Node::<T::RowType>::F32(Box::new(move |_| v))),
     Literal::F64(v) => Ok(Node::<T::RowType>::F64(Box::new(move |_| v))),
     Literal::String(v) => Ok(Node::<T::RowType>::String(Box::new(move |_| v.clone()))),
-    _ => Err(format!("Type {:?} not compatible with constant", literal.get_type())),
+    _ => Err(format!(
+      "Type {:?} not compatible with constant",
+      literal.get_type()
+    )),
   }
 }
 
 // VARIABLE
 
 fn get_var_node<T: Table>(var: &Variable, table: &T) -> Result<Node<T::RowType>, String>
-  where
-    T: Table,
+where
+  T: Table,
 {
   let field_index = match var {
-    Variable::ColName(ref cname) => {
-      table.col_index(cname) as u16
-    },
-    Variable::ColIndex(ref cindex) => {
-      *cindex
-    }
+    Variable::ColName(ref cname) => table.col_index(cname) as u16,
+    Variable::ColIndex(ref cindex) => *cindex,
   };
   let dt = table.datatype(field_index);
   match &dt {
-    FieldType::Bool => Ok(Node::<T::RowType>::Bool(Box::new(move |row| row.field_bool(field_index)))),
-    FieldType::Char => Ok(Node::<T::RowType>::Char(Box::new(move |row| row.field_char(field_index)))),
-    FieldType::U8 => Ok(Node::<T::RowType>::U8(Box::new(move |row| row.field_u8(field_index)))),
-    FieldType::U16 => Ok(Node::<T::RowType>::U16(Box::new(move |row| row.field_u16(field_index)))),
-    FieldType::U32 => Ok(Node::<T::RowType>::U32(Box::new(move |row| row.field_u32(field_index)))),
-    FieldType::U64 => Ok(Node::<T::RowType>::U64(Box::new(move |row| row.field_u64(field_index)))),
-    FieldType::I8 => Ok(Node::<T::RowType>::I8(Box::new(move |row| row.field_i8(field_index)))),
-    FieldType::I16 => Ok(Node::<T::RowType>::I16(Box::new(move |row| row.field_i16(field_index)))),
-    FieldType::I32 => Ok(Node::<T::RowType>::I32(Box::new(move |row| row.field_i32(field_index)))),
-    FieldType::I64 => Ok(Node::<T::RowType>::I64(Box::new(move |row| row.field_i64(field_index)))),
-    FieldType::F32 => Ok(Node::<T::RowType>::F32(Box::new(move |row| row.field_f32(field_index)))),
-    FieldType::F64 => Ok(Node::<T::RowType>::F64(Box::new(move |row| row.field_f64(field_index)))),
-    FieldType::String => Ok(Node::<T::RowType>::String(Box::new(move |row| row.field_str(field_index)))),
-    FieldType::Opt(ft) => 
-      match ft.as_ref() {
-        FieldType::Bool => Ok(Node::<T::RowType>::OptBool(Box::new(move |row| row.field_opt_bool(field_index)))),
-        FieldType::Char => Ok(Node::<T::RowType>::OptChar(Box::new(move |row| row.field_opt_char(field_index)))),
-        FieldType::U8 => Ok(Node::<T::RowType>::OptU8(Box::new(move |row| row.field_opt_u8(field_index)))),
-        FieldType::U16 => Ok(Node::<T::RowType>::OptU16(Box::new(move |row| row.field_opt_u16(field_index)))),
-        FieldType::U32 => Ok(Node::<T::RowType>::OptU32(Box::new(move |row| row.field_opt_u32(field_index)))),
-        FieldType::U64 => Ok(Node::<T::RowType>::OptU64(Box::new(move |row| row.field_opt_u64(field_index)))),
-        FieldType::I8 => Ok(Node::<T::RowType>::OptI8(Box::new(move |row| row.field_opt_i8(field_index)))),
-        FieldType::I16 => Ok(Node::<T::RowType>::OptI16(Box::new(move |row| row.field_opt_i16(field_index)))),
-        FieldType::I32 => Ok(Node::<T::RowType>::OptI32(Box::new(move |row| row.field_opt_i32(field_index)))),
-        FieldType::I64 => Ok(Node::<T::RowType>::OptI64(Box::new(move |row| row.field_opt_i64(field_index)))),
-        FieldType::F32 => Ok(Node::<T::RowType>::OptF32(Box::new(move |row| row.field_opt_f32(field_index)))),
-        FieldType::F64 => Ok(Node::<T::RowType>::OptF64(Box::new(move |row| row.field_opt_f64(field_index)))),
-        FieldType::String => Ok(Node::<T::RowType>::OptString(Box::new(move |row| row.field_opt_str(field_index)))),
-        _ => Err(format!("Unsupported var type: {:?}", dt)),
-      },
+    FieldType::Bool => Ok(Node::<T::RowType>::Bool(Box::new(move |row| {
+      row.field_bool(field_index)
+    }))),
+    FieldType::Char => Ok(Node::<T::RowType>::Char(Box::new(move |row| {
+      row.field_char(field_index)
+    }))),
+    FieldType::U8 => Ok(Node::<T::RowType>::U8(Box::new(move |row| {
+      row.field_u8(field_index)
+    }))),
+    FieldType::U16 => Ok(Node::<T::RowType>::U16(Box::new(move |row| {
+      row.field_u16(field_index)
+    }))),
+    FieldType::U32 => Ok(Node::<T::RowType>::U32(Box::new(move |row| {
+      row.field_u32(field_index)
+    }))),
+    FieldType::U64 => Ok(Node::<T::RowType>::U64(Box::new(move |row| {
+      row.field_u64(field_index)
+    }))),
+    FieldType::I8 => Ok(Node::<T::RowType>::I8(Box::new(move |row| {
+      row.field_i8(field_index)
+    }))),
+    FieldType::I16 => Ok(Node::<T::RowType>::I16(Box::new(move |row| {
+      row.field_i16(field_index)
+    }))),
+    FieldType::I32 => Ok(Node::<T::RowType>::I32(Box::new(move |row| {
+      row.field_i32(field_index)
+    }))),
+    FieldType::I64 => Ok(Node::<T::RowType>::I64(Box::new(move |row| {
+      row.field_i64(field_index)
+    }))),
+    FieldType::F32 => Ok(Node::<T::RowType>::F32(Box::new(move |row| {
+      row.field_f32(field_index)
+    }))),
+    FieldType::F64 => Ok(Node::<T::RowType>::F64(Box::new(move |row| {
+      row.field_f64(field_index)
+    }))),
+    FieldType::String => Ok(Node::<T::RowType>::String(Box::new(move |row| {
+      row.field_str(field_index)
+    }))),
+    FieldType::Opt(ft) => match ft.as_ref() {
+      FieldType::Bool => Ok(Node::<T::RowType>::OptBool(Box::new(move |row| {
+        row.field_opt_bool(field_index)
+      }))),
+      FieldType::Char => Ok(Node::<T::RowType>::OptChar(Box::new(move |row| {
+        row.field_opt_char(field_index)
+      }))),
+      FieldType::U8 => Ok(Node::<T::RowType>::OptU8(Box::new(move |row| {
+        row.field_opt_u8(field_index)
+      }))),
+      FieldType::U16 => Ok(Node::<T::RowType>::OptU16(Box::new(move |row| {
+        row.field_opt_u16(field_index)
+      }))),
+      FieldType::U32 => Ok(Node::<T::RowType>::OptU32(Box::new(move |row| {
+        row.field_opt_u32(field_index)
+      }))),
+      FieldType::U64 => Ok(Node::<T::RowType>::OptU64(Box::new(move |row| {
+        row.field_opt_u64(field_index)
+      }))),
+      FieldType::I8 => Ok(Node::<T::RowType>::OptI8(Box::new(move |row| {
+        row.field_opt_i8(field_index)
+      }))),
+      FieldType::I16 => Ok(Node::<T::RowType>::OptI16(Box::new(move |row| {
+        row.field_opt_i16(field_index)
+      }))),
+      FieldType::I32 => Ok(Node::<T::RowType>::OptI32(Box::new(move |row| {
+        row.field_opt_i32(field_index)
+      }))),
+      FieldType::I64 => Ok(Node::<T::RowType>::OptI64(Box::new(move |row| {
+        row.field_opt_i64(field_index)
+      }))),
+      FieldType::F32 => Ok(Node::<T::RowType>::OptF32(Box::new(move |row| {
+        row.field_opt_f32(field_index)
+      }))),
+      FieldType::F64 => Ok(Node::<T::RowType>::OptF64(Box::new(move |row| {
+        row.field_opt_f64(field_index)
+      }))),
+      FieldType::String => Ok(Node::<T::RowType>::OptString(Box::new(move |row| {
+        row.field_opt_str(field_index)
+      }))),
+      _ => Err(format!("Unsupported var type: {:?}", dt)),
+    },
     _ => Err(format!("Unsupported var type: {:?}", dt)),
   }
 }
@@ -534,22 +621,26 @@ fn get_var_node<T: Table>(var: &Variable, table: &T) -> Result<Node<T::RowType>,
 // LOGICAL OP
 // - Unary
 
-fn get_boxed_unary_logical_op<C, F>(arg: F, op: UnaryLogicalOperator)
-  -> Box<dyn Fn(&C) -> bool + Sync + Send>
-  where
-    C: 'static + Row,
-    F: 'static + Fn(&C) -> bool + Sync + Send,
+fn get_boxed_unary_logical_op<C, F>(
+  arg: F,
+  op: UnaryLogicalOperator,
+) -> Box<dyn Fn(&C) -> bool + Sync + Send>
+where
+  C: 'static + Row,
+  F: 'static + Fn(&C) -> bool + Sync + Send,
 {
   match op {
     UnaryLogicalOperator::Not => Box::new(move |row| !arg(row)),
   }
 }
 
-fn get_boxed_unary_logical_op_opt<C, F>(arg: F, op: UnaryLogicalOperator)
-  -> Box<dyn Fn(&C) -> Option<bool> + Sync + Send>
-  where
-    C: 'static + Row,
-    F: 'static + Fn(&C) -> Option<bool> + Sync + Send,
+fn get_boxed_unary_logical_op_opt<C, F>(
+  arg: F,
+  op: UnaryLogicalOperator,
+) -> Box<dyn Fn(&C) -> Option<bool> + Sync + Send>
+where
+  C: 'static + Row,
+  F: 'static + Fn(&C) -> Option<bool> + Sync + Send,
 {
   match op {
     UnaryLogicalOperator::Not => Box::new(move |row| arg(row).map(|r| !r)),
@@ -558,12 +649,15 @@ fn get_boxed_unary_logical_op_opt<C, F>(arg: F, op: UnaryLogicalOperator)
 
 // - Binary
 
-fn get_boxed_logical_op<C, L, R>(left: L, right: R, op: LogicalOperator)
-  -> Box<dyn Fn(&C) -> bool + Sync + Send>
-  where
-    C: Row,
-    L: 'static + Fn(&C) -> bool + Sync + Send,
-    R: 'static + Fn(&C) -> bool + Sync + Send,
+fn get_boxed_logical_op<C, L, R>(
+  left: L,
+  right: R,
+  op: LogicalOperator,
+) -> Box<dyn Fn(&C) -> bool + Sync + Send>
+where
+  C: Row,
+  L: 'static + Fn(&C) -> bool + Sync + Send,
+  R: 'static + Fn(&C) -> bool + Sync + Send,
 {
   match op {
     LogicalOperator::And => Box::new(move |row| left(row) && right(row)),
@@ -571,12 +665,15 @@ fn get_boxed_logical_op<C, L, R>(left: L, right: R, op: LogicalOperator)
   }
 }
 
-fn get_boxed_logical_op_opt_left<C, L, R>(left: L, right: R, op: LogicalOperator)
-  -> Box<dyn Fn(&C) -> Option<bool> + Sync + Send>
-  where
-    C: Row,
-    L: 'static + Fn(&C) -> Option<bool> + Sync + Send,
-    R: 'static + Fn(&C) -> bool + Sync + Send,
+fn get_boxed_logical_op_opt_left<C, L, R>(
+  left: L,
+  right: R,
+  op: LogicalOperator,
+) -> Box<dyn Fn(&C) -> Option<bool> + Sync + Send>
+where
+  C: Row,
+  L: 'static + Fn(&C) -> Option<bool> + Sync + Send,
+  R: 'static + Fn(&C) -> bool + Sync + Send,
 {
   match op {
     LogicalOperator::And => Box::new(move |row| left(row).map(|l| l && right(row))),
@@ -584,12 +681,15 @@ fn get_boxed_logical_op_opt_left<C, L, R>(left: L, right: R, op: LogicalOperator
   }
 }
 
-fn get_boxed_logical_op_opt_right<C, L, R>(left: L, right: R, op: LogicalOperator)
-  -> Box<dyn Fn(&C) -> Option<bool> + Sync + Send>
-  where
-    C: Row,
-    L: 'static + Fn(&C) -> bool + Sync + Send,
-    R: 'static + Fn(&C) -> Option<bool> + Sync + Send,
+fn get_boxed_logical_op_opt_right<C, L, R>(
+  left: L,
+  right: R,
+  op: LogicalOperator,
+) -> Box<dyn Fn(&C) -> Option<bool> + Sync + Send>
+where
+  C: Row,
+  L: 'static + Fn(&C) -> bool + Sync + Send,
+  R: 'static + Fn(&C) -> Option<bool> + Sync + Send,
 {
   match op {
     LogicalOperator::And => Box::new(move |row| right(row).map(|r| left(row) && r)),
@@ -597,15 +697,18 @@ fn get_boxed_logical_op_opt_right<C, L, R>(left: L, right: R, op: LogicalOperato
   }
 }
 
-fn get_boxed_logical_op_opt_both<C, L, R>(left: L, right: R, op: LogicalOperator)
-  -> Box<dyn Fn(&C) -> Option<bool> + Sync + Send>
-  where
-    C: Row,
-    L: 'static + Fn(&C) -> Option<bool> + Sync + Send,
-    R: 'static + Fn(&C) -> Option<bool> + Sync + Send,
+fn get_boxed_logical_op_opt_both<C, L, R>(
+  left: L,
+  right: R,
+  op: LogicalOperator,
+) -> Box<dyn Fn(&C) -> Option<bool> + Sync + Send>
+where
+  C: Row,
+  L: 'static + Fn(&C) -> Option<bool> + Sync + Send,
+  R: 'static + Fn(&C) -> Option<bool> + Sync + Send,
 {
   match op {
-    LogicalOperator::And => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  && r))),
+    LogicalOperator::And => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l && r))),
     LogicalOperator::Or => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l || r))),
   }
 }
@@ -615,31 +718,37 @@ fn get_boxed_logical_op_opt_both<C, L, R>(left: L, right: R, op: LogicalOperator
 
 // - binary
 
-fn get_boxed_relational_op<C, L, R, LT, RT>(left: L, right: R, op: RelationalOperator)
-  -> Box<dyn Fn(&C) -> bool + Sync + Send>
-  where
-    C: Row,
-    L: 'static + Fn(&C) -> LT + Sync + Send,
-    R: 'static + Fn(&C) -> RT + Sync + Send,
-    LT: PartialOrd<RT>
+fn get_boxed_relational_op<C, L, R, LT, RT>(
+  left: L,
+  right: R,
+  op: RelationalOperator,
+) -> Box<dyn Fn(&C) -> bool + Sync + Send>
+where
+  C: Row,
+  L: 'static + Fn(&C) -> LT + Sync + Send,
+  R: 'static + Fn(&C) -> RT + Sync + Send,
+  LT: PartialOrd<RT>,
 {
   match op {
-    RelationalOperator::Lt =>  Box::new(move |row| left(row) < right(row)),
-    RelationalOperator::Le =>  Box::new(move |row| left(row) <= right(row)),
-    RelationalOperator::Ge =>  Box::new(move |row| left(row) >= right(row)),
-    RelationalOperator::Gt =>  Box::new(move |row| left(row) > right(row)),
-    RelationalOperator::Eq =>  Box::new(move |row| left(row) == right(row)),
-    RelationalOperator::Ne =>  Box::new(move |row| left(row) != right(row)),
+    RelationalOperator::Lt => Box::new(move |row| left(row) < right(row)),
+    RelationalOperator::Le => Box::new(move |row| left(row) <= right(row)),
+    RelationalOperator::Ge => Box::new(move |row| left(row) >= right(row)),
+    RelationalOperator::Gt => Box::new(move |row| left(row) > right(row)),
+    RelationalOperator::Eq => Box::new(move |row| left(row) == right(row)),
+    RelationalOperator::Ne => Box::new(move |row| left(row) != right(row)),
   }
 }
 
-fn get_boxed_relational_op_opt_left<C, L, R, LT, RT>(left: L, right: R, op: RelationalOperator)
-  -> Box<dyn Fn(&C) -> bool + Sync + Send>
-  where
-    C: Row,
-    L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
-    R: 'static + Fn(&C) -> RT + Sync + Send,
-    LT: PartialOrd<RT>
+fn get_boxed_relational_op_opt_left<C, L, R, LT, RT>(
+  left: L,
+  right: R,
+  op: RelationalOperator,
+) -> Box<dyn Fn(&C) -> bool + Sync + Send>
+where
+  C: Row,
+  L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
+  R: 'static + Fn(&C) -> RT + Sync + Send,
+  LT: PartialOrd<RT>,
 {
   match op {
     RelationalOperator::Lt => Box::new(move |row| left(row).map_or(false, |l| l < right(row))),
@@ -647,17 +756,20 @@ fn get_boxed_relational_op_opt_left<C, L, R, LT, RT>(left: L, right: R, op: Rela
     RelationalOperator::Ge => Box::new(move |row| left(row).map_or(false, |l| l >= right(row))),
     RelationalOperator::Gt => Box::new(move |row| left(row).map_or(false, |l| l > right(row))),
     RelationalOperator::Eq => Box::new(move |row| left(row).map_or(false, |l| l == right(row))),
-    RelationalOperator::Ne =>  Box::new(move |row| left(row).map_or(false, |l| l != right(row))),
+    RelationalOperator::Ne => Box::new(move |row| left(row).map_or(false, |l| l != right(row))),
   }
 }
 
-fn get_boxed_relational_op_opt_right<C, L, R, LT, RT>(left: L, right: R, op: RelationalOperator)
-  -> Box<dyn Fn(&C) -> bool + Sync + Send>
-  where
-    C: Row,
-    L: 'static + Fn(&C) -> LT + Sync + Send,
-    R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
-    LT: PartialOrd<RT>
+fn get_boxed_relational_op_opt_right<C, L, R, LT, RT>(
+  left: L,
+  right: R,
+  op: RelationalOperator,
+) -> Box<dyn Fn(&C) -> bool + Sync + Send>
+where
+  C: Row,
+  L: 'static + Fn(&C) -> LT + Sync + Send,
+  R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
+  LT: PartialOrd<RT>,
 {
   match op {
     RelationalOperator::Lt => Box::new(move |row| right(row).map_or(false, |r| left(row) < r)),
@@ -669,108 +781,147 @@ fn get_boxed_relational_op_opt_right<C, L, R, LT, RT>(left: L, right: R, op: Rel
   }
 }
 
-fn get_boxed_relational_op_opt_both<C, L, R, LT, RT>(left: L, right: R, op: RelationalOperator)
-  -> Box<dyn Fn(&C) -> bool + Sync + Send>
-  where
-    C: Row,
-    L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
-    R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
-    LT: PartialOrd<RT>
+fn get_boxed_relational_op_opt_both<C, L, R, LT, RT>(
+  left: L,
+  right: R,
+  op: RelationalOperator,
+) -> Box<dyn Fn(&C) -> bool + Sync + Send>
+where
+  C: Row,
+  L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
+  R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
+  LT: PartialOrd<RT>,
 {
   match op {
-    RelationalOperator::Lt => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  < r)).unwrap_or(false)),
-    RelationalOperator::Le => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  <= r)).unwrap_or(false)),
-    RelationalOperator::Ge => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  >= r)).unwrap_or(false)),
-    RelationalOperator::Gt => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  > r)).unwrap_or(false)),
-    RelationalOperator::Eq => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  == r)).unwrap_or(false)),
-    RelationalOperator::Ne => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l  != r)).unwrap_or(false)),
+    RelationalOperator::Lt => Box::new(move |row| {
+      left(row)
+        .and_then(|l| right(row).map(|r| l < r))
+        .unwrap_or(false)
+    }),
+    RelationalOperator::Le => Box::new(move |row| {
+      left(row)
+        .and_then(|l| right(row).map(|r| l <= r))
+        .unwrap_or(false)
+    }),
+    RelationalOperator::Ge => Box::new(move |row| {
+      left(row)
+        .and_then(|l| right(row).map(|r| l >= r))
+        .unwrap_or(false)
+    }),
+    RelationalOperator::Gt => Box::new(move |row| {
+      left(row)
+        .and_then(|l| right(row).map(|r| l > r))
+        .unwrap_or(false)
+    }),
+    RelationalOperator::Eq => Box::new(move |row| {
+      left(row)
+        .and_then(|l| right(row).map(|r| l == r))
+        .unwrap_or(false)
+    }),
+    RelationalOperator::Ne => Box::new(move |row| {
+      left(row)
+        .and_then(|l| right(row).map(|r| l != r))
+        .unwrap_or(false)
+    }),
   }
 }
 
 // BIT OP
 
-fn get_boxed_bit_op<C, L, R, LT, RT, T>(left: L, right: R, op: BitOperator)
-  -> Box<dyn Fn(&C) -> T + Sync + Send>
-  where
-      C: Row,
-      L: 'static + Fn(&C) -> LT + Sync + Send,
-      R: 'static + Fn(&C) -> RT + Sync + Send,
-      LT: Add<RT, Output=T>
-      + BitAnd<RT, Output=T>
-      + BitOr<RT, Output=T>
-      + BitXor<RT, Output=T>
-      + Shl<RT, Output=T>
-      + Shr<RT, Output=T>
+fn get_boxed_bit_op<C, L, R, LT, RT, T>(
+  left: L,
+  right: R,
+  op: BitOperator,
+) -> Box<dyn Fn(&C) -> T + Sync + Send>
+where
+  C: Row,
+  L: 'static + Fn(&C) -> LT + Sync + Send,
+  R: 'static + Fn(&C) -> RT + Sync + Send,
+  LT: Add<RT, Output = T>
+    + BitAnd<RT, Output = T>
+    + BitOr<RT, Output = T>
+    + BitXor<RT, Output = T>
+    + Shl<RT, Output = T>
+    + Shr<RT, Output = T>,
 {
   match op {
     BitOperator::And => Box::new(move |row| left(row) & right(row)),
-    BitOperator::Or  => Box::new(move |row| left(row) | right(row)),
+    BitOperator::Or => Box::new(move |row| left(row) | right(row)),
     BitOperator::Xor => Box::new(move |row| left(row) ^ right(row)),
     BitOperator::Shl => Box::new(move |row| left(row) << right(row)),
     BitOperator::Shr => Box::new(move |row| left(row) >> right(row)),
   }
 }
 
-fn get_boxed_bit_op_opt_left<C, L, R, LT, RT, T>(left: L, right: R, op: BitOperator)
-  -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
-  where
-    C: Row,
-    L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
-    R: 'static + Fn(&C) -> RT + Sync + Send,
-    LT: Add<RT, Output=T>
-    + BitAnd<RT, Output=T>
-    + BitOr<RT, Output=T>
-    + BitXor<RT, Output=T>
-    + Shl<RT, Output=T>
-    + Shr<RT, Output=T>
+fn get_boxed_bit_op_opt_left<C, L, R, LT, RT, T>(
+  left: L,
+  right: R,
+  op: BitOperator,
+) -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
+where
+  C: Row,
+  L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
+  R: 'static + Fn(&C) -> RT + Sync + Send,
+  LT: Add<RT, Output = T>
+    + BitAnd<RT, Output = T>
+    + BitOr<RT, Output = T>
+    + BitXor<RT, Output = T>
+    + Shl<RT, Output = T>
+    + Shr<RT, Output = T>,
 {
   match op {
     BitOperator::And => Box::new(move |row| left(row).map(|l| l & right(row))),
-    BitOperator::Or  => Box::new(move |row| left(row).map(|l| l | right(row))),
+    BitOperator::Or => Box::new(move |row| left(row).map(|l| l | right(row))),
     BitOperator::Xor => Box::new(move |row| left(row).map(|l| l ^ right(row))),
     BitOperator::Shl => Box::new(move |row| left(row).map(|l| l << right(row))),
     BitOperator::Shr => Box::new(move |row| left(row).map(|l| l >> right(row))),
   }
 }
 
-fn get_boxed_bit_op_opt_right<C, L, R, LT, RT, T>(left: L, right: R, op: BitOperator)
-  -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
-  where
-    C: Row,
-    L: 'static + Fn(&C) -> LT + Sync + Send,
-    R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
-    LT: Add<RT, Output=T>
-    + BitAnd<RT, Output=T>
-    + BitOr<RT, Output=T>
-    + BitXor<RT, Output=T>
-    + Shl<RT, Output=T>
-    + Shr<RT, Output=T>
+fn get_boxed_bit_op_opt_right<C, L, R, LT, RT, T>(
+  left: L,
+  right: R,
+  op: BitOperator,
+) -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
+where
+  C: Row,
+  L: 'static + Fn(&C) -> LT + Sync + Send,
+  R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
+  LT: Add<RT, Output = T>
+    + BitAnd<RT, Output = T>
+    + BitOr<RT, Output = T>
+    + BitXor<RT, Output = T>
+    + Shl<RT, Output = T>
+    + Shr<RT, Output = T>,
 {
   match op {
     BitOperator::And => Box::new(move |row| right(row).map(|r| left(row) & r)),
-    BitOperator::Or  => Box::new(move |row| right(row).map(|r| left(row) | r)),
+    BitOperator::Or => Box::new(move |row| right(row).map(|r| left(row) | r)),
     BitOperator::Xor => Box::new(move |row| right(row).map(|r| left(row) ^ r)),
     BitOperator::Shl => Box::new(move |row| right(row).map(|r| left(row) << r)),
     BitOperator::Shr => Box::new(move |row| right(row).map(|r| left(row) >> r)),
   }
 }
 
-fn get_boxed_bit_op_opt_both<C, L, R, LT, RT, T>(left: L, right: R, op: BitOperator)
-                                                 -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
-  where
-    C: Row,
-    L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
-    R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
-    LT: Add<RT, Output=T>
-    + BitAnd<RT, Output=T>
-    + BitOr<RT, Output=T>
-    + BitXor<RT, Output=T>
-    + Shl<RT, Output=T>
-    + Shr<RT, Output=T>
+fn get_boxed_bit_op_opt_both<C, L, R, LT, RT, T>(
+  left: L,
+  right: R,
+  op: BitOperator,
+) -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
+where
+  C: Row,
+  L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
+  R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
+  LT: Add<RT, Output = T>
+    + BitAnd<RT, Output = T>
+    + BitOr<RT, Output = T>
+    + BitXor<RT, Output = T>
+    + Shl<RT, Output = T>
+    + Shr<RT, Output = T>,
 {
   match op {
     BitOperator::And => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l & r))),
-    BitOperator::Or  => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l | r))),
+    BitOperator::Or => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l | r))),
     BitOperator::Xor => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l ^ r))),
     BitOperator::Shl => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l << r))),
     BitOperator::Shr => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l >> r))),
@@ -788,46 +939,53 @@ fn get_boxed_bit_op_opt_both<C, L, R, LT, RT, T>(left: L, right: R, op: BitOpera
 // ARITHMETIC OP
 // - unary
 
-fn get_boxed_unary_arithm_op<C, F, T>(arg: F, op: UnaryArithmeticOperator)
-  -> Box<dyn Fn(&C) -> T + Sync + Send>
-  where
-    C: 'static + Row,
-    F: 'static + Fn(&C) -> T + Sync + Send,
-    T: Neg<Output=T>,
+fn get_boxed_unary_arithm_op<C, F, T>(
+  arg: F,
+  op: UnaryArithmeticOperator,
+) -> Box<dyn Fn(&C) -> T + Sync + Send>
+where
+  C: 'static + Row,
+  F: 'static + Fn(&C) -> T + Sync + Send,
+  T: Neg<Output = T>,
 {
   match op {
     UnaryArithmeticOperator::Minus => Box::new(move |row| arg(row).neg()),
-    _ => unreachable!() // Plus is not supposed to be used here
+    _ => unreachable!(), // Plus is not supposed to be used here
   }
 }
 
-fn get_boxed_unary_arithm_op_opt<C, F, T>(arg: F, op: UnaryArithmeticOperator)
-  -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
-  where
-    C: 'static + Row,
-    F: 'static + Fn(&C) -> Option<T> + Sync + Send,
-    T: Neg<Output=T>,
+fn get_boxed_unary_arithm_op_opt<C, F, T>(
+  arg: F,
+  op: UnaryArithmeticOperator,
+) -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
+where
+  C: 'static + Row,
+  F: 'static + Fn(&C) -> Option<T> + Sync + Send,
+  T: Neg<Output = T>,
 {
   match op {
     UnaryArithmeticOperator::Minus => Box::new(move |row| arg(row).map(|r| r.neg())),
-    _ => unreachable!() // Plus is not supposed to be used here
+    _ => unreachable!(), // Plus is not supposed to be used here
   }
 }
 
 // - binary
 
-fn get_boxed_arithm_op<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOperator)
-  -> Box<dyn Fn(&C) -> T + Sync + Send>
-  where
-    C: Row,
-    L: 'static + Fn(&C) -> LT + Sync + Send,
-    R: 'static + Fn(&C) -> RT + Sync + Send,
-    LT: Add<RT, Output=T>
-    + Sub<RT, Output=T>
-    + Mul<RT, Output=T>
-    + Div<RT, Output=T>
-    + Rem<RT, Output=T>
-    + Pow<RT, Output=T>
+fn get_boxed_arithm_op<C, L, R, LT, RT, T>(
+  left: L,
+  right: R,
+  op: ArithmeticOperator,
+) -> Box<dyn Fn(&C) -> T + Sync + Send>
+where
+  C: Row,
+  L: 'static + Fn(&C) -> LT + Sync + Send,
+  R: 'static + Fn(&C) -> RT + Sync + Send,
+  LT: Add<RT, Output = T>
+    + Sub<RT, Output = T>
+    + Mul<RT, Output = T>
+    + Div<RT, Output = T>
+    + Rem<RT, Output = T>
+    + Pow<RT, Output = T>,
 {
   match op {
     ArithmeticOperator::Add => Box::new(move |row| left(row) + right(row)),
@@ -838,40 +996,46 @@ fn get_boxed_arithm_op<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOper
   }
 }
 
-fn get_boxed_arithm_op_opt_left<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOperator)
-  -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
-  where
-    C: Row,
-    L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
-    R: 'static + Fn(&C) -> RT + Sync + Send,
-    LT: Add<RT, Output=T>
-    + Sub<RT, Output=T>
-    + Mul<RT, Output=T>
-    + Div<RT, Output=T>
-    + Rem<RT, Output=T>
-    + Pow<RT, Output=T>
+fn get_boxed_arithm_op_opt_left<C, L, R, LT, RT, T>(
+  left: L,
+  right: R,
+  op: ArithmeticOperator,
+) -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
+where
+  C: Row,
+  L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
+  R: 'static + Fn(&C) -> RT + Sync + Send,
+  LT: Add<RT, Output = T>
+    + Sub<RT, Output = T>
+    + Mul<RT, Output = T>
+    + Div<RT, Output = T>
+    + Rem<RT, Output = T>
+    + Pow<RT, Output = T>,
 {
   match op {
     ArithmeticOperator::Add => Box::new(move |row| left(row).map(|l| l + right(row))),
-    ArithmeticOperator::Sub => Box::new(move |row| left(row).map(|l| l  - right(row))),
-    ArithmeticOperator::Mul => Box::new(move |row| left(row).map(|l| l  * right(row))),
-    ArithmeticOperator::Div => Box::new(move |row| left(row).map(|l| l  / right(row))),
-    ArithmeticOperator::Rem => Box::new(move |row| left(row).map(|l| l  % right(row))),
+    ArithmeticOperator::Sub => Box::new(move |row| left(row).map(|l| l - right(row))),
+    ArithmeticOperator::Mul => Box::new(move |row| left(row).map(|l| l * right(row))),
+    ArithmeticOperator::Div => Box::new(move |row| left(row).map(|l| l / right(row))),
+    ArithmeticOperator::Rem => Box::new(move |row| left(row).map(|l| l % right(row))),
   }
 }
 
-fn get_boxed_arithm_op_opt_right<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOperator)
-  -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
-  where
-    C: Row,
-    L: 'static + Fn(&C) -> LT  + Sync + Send,
-    R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
-    LT: Add<RT, Output=T>
-    + Sub<RT, Output=T>
-    + Mul<RT, Output=T>
-    + Div<RT, Output=T>
-    + Rem<RT, Output=T>
-    + Pow<RT, Output=T>
+fn get_boxed_arithm_op_opt_right<C, L, R, LT, RT, T>(
+  left: L,
+  right: R,
+  op: ArithmeticOperator,
+) -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
+where
+  C: Row,
+  L: 'static + Fn(&C) -> LT + Sync + Send,
+  R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
+  LT: Add<RT, Output = T>
+    + Sub<RT, Output = T>
+    + Mul<RT, Output = T>
+    + Div<RT, Output = T>
+    + Rem<RT, Output = T>
+    + Pow<RT, Output = T>,
 {
   match op {
     ArithmeticOperator::Add => Box::new(move |row| right(row).map(|r| left(row) + r)),
@@ -882,35 +1046,50 @@ fn get_boxed_arithm_op_opt_right<C, L, R, LT, RT, T>(left: L, right: R, op: Arit
   }
 }
 
-fn get_boxed_arithm_op_opt_both<C, L, R, LT, RT, T>(left: L, right: R, op: ArithmeticOperator)
-  -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
-  where
-    C: Row,
-    L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
-    R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
-    LT: Add<RT, Output=T>
-    + Sub<RT, Output=T>
-    + Mul<RT, Output=T>
-    + Div<RT, Output=T>
-    + Rem<RT, Output=T>
-    + Pow<RT, Output=T>
+fn get_boxed_arithm_op_opt_both<C, L, R, LT, RT, T>(
+  left: L,
+  right: R,
+  op: ArithmeticOperator,
+) -> Box<dyn Fn(&C) -> Option<T> + Sync + Send>
+where
+  C: Row,
+  L: 'static + Fn(&C) -> Option<LT> + Sync + Send,
+  R: 'static + Fn(&C) -> Option<RT> + Sync + Send,
+  LT: Add<RT, Output = T>
+    + Sub<RT, Output = T>
+    + Mul<RT, Output = T>
+    + Div<RT, Output = T>
+    + Rem<RT, Output = T>
+    + Pow<RT, Output = T>,
 {
   match op {
-    ArithmeticOperator::Add => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l + r))),
-    ArithmeticOperator::Sub => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l - r))),
-    ArithmeticOperator::Mul => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l * r))),
-    ArithmeticOperator::Div => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l / r))),
-    ArithmeticOperator::Rem => Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l % r))),
+    ArithmeticOperator::Add => {
+      Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l + r)))
+    }
+    ArithmeticOperator::Sub => {
+      Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l - r)))
+    }
+    ArithmeticOperator::Mul => {
+      Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l * r)))
+    }
+    ArithmeticOperator::Div => {
+      Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l / r)))
+    }
+    ArithmeticOperator::Rem => {
+      Box::new(move |row| left(row).and_then(|l| right(row).map(|r| l % r)))
+    }
   }
 }
 
 // CAST
 
-
 // FUNC
 // - univar
 
-fn abs_func<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Result<Node<T::RowType>, String> {
+fn abs_func<T: Table>(
+  it: &mut Peekable<Rev<Iter<Token>>>,
+  table: &T,
+) -> Result<Node<T::RowType>, String> {
   let elem = compile_recur(it, table)?;
   match elem {
     Node::I8(f) => Ok(Node::I8(Box::new(move |row| f(row).abs()))),
@@ -933,11 +1112,11 @@ fn single_real_arg_func<T: Table, F, D>(
   it: &mut Peekable<Rev<Iter<Token>>>,
   table: &T,
   funcf: F,
-  funcd: D
+  funcd: D,
 ) -> Result<Node<T::RowType>, String>
-  where
-    F: 'static + Fn(f32) -> f32  + Sync + Send,
-    D: 'static + Fn(f64) -> f64  + Sync + Send,
+where
+  F: 'static + Fn(f32) -> f32 + Sync + Send,
+  D: 'static + Fn(f64) -> f64 + Sync + Send,
 {
   let elem = compile_recur(it, table)?;
   match elem {
@@ -951,14 +1130,30 @@ fn single_real_arg_func<T: Table, F, D>(
     Node::I64(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row) as f64)))),
     Node::F32(f) => Ok(Node::F32(Box::new(move |row| funcf(f(row))))),
     Node::F64(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row))))),
-    Node::OptU8(f) => Ok(Node::OptF32(Box::new(move |row| f(row).map(|r| funcf(r as f32))))),
-    Node::OptU16(f) => Ok(Node::OptF32(Box::new(move |row| f(row).map(|r| funcf(r as f32))))),
-    Node::OptU32(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
-    Node::OptU64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
-    Node::OptI8(f) => Ok(Node::OptF32(Box::new(move |row| f(row).map(|r| funcf(r as f32))))),
-    Node::OptI16(f) => Ok(Node::OptF32(Box::new(move |row| f(row).map(|r| funcf(r as f32))))),
-    Node::OptI32(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
-    Node::OptI64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
+    Node::OptU8(f) => Ok(Node::OptF32(Box::new(move |row| {
+      f(row).map(|r| funcf(r as f32))
+    }))),
+    Node::OptU16(f) => Ok(Node::OptF32(Box::new(move |row| {
+      f(row).map(|r| funcf(r as f32))
+    }))),
+    Node::OptU32(f) => Ok(Node::OptF64(Box::new(move |row| {
+      f(row).map(|r| funcd(r as f64))
+    }))),
+    Node::OptU64(f) => Ok(Node::OptF64(Box::new(move |row| {
+      f(row).map(|r| funcd(r as f64))
+    }))),
+    Node::OptI8(f) => Ok(Node::OptF32(Box::new(move |row| {
+      f(row).map(|r| funcf(r as f32))
+    }))),
+    Node::OptI16(f) => Ok(Node::OptF32(Box::new(move |row| {
+      f(row).map(|r| funcf(r as f32))
+    }))),
+    Node::OptI32(f) => Ok(Node::OptF64(Box::new(move |row| {
+      f(row).map(|r| funcd(r as f64))
+    }))),
+    Node::OptI64(f) => Ok(Node::OptF64(Box::new(move |row| {
+      f(row).map(|r| funcd(r as f64))
+    }))),
     Node::OptF32(f) => Ok(Node::OptF32(Box::new(move |row| f(row).map(|r| funcf(r))))),
     Node::OptF64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r))))),
     _ => Err(String::from("Incompatible arg for func")),
@@ -969,94 +1164,127 @@ fn double_real_arg_func<T: Table, F, D>(
   it: &mut Peekable<Rev<Iter<Token>>>,
   table: &T,
   funcf: F,
-  funcd: D
+  funcd: D,
 ) -> Result<Node<T::RowType>, String>
-  where
-    F: 'static + Fn(f32, f32) -> f32 + Sync + Send,
-    D: 'static + Fn(f64, f64) -> f64 + Sync + Send,
+where
+  F: 'static + Fn(f32, f32) -> f32 + Sync + Send,
+  D: 'static + Fn(f64, f64) -> f64 + Sync + Send,
 {
   let right = compile_recur(it, table)?;
   let left = compile_recur(it, table)?;
   match (left, right) {
-    (Node::F32(f) , Node::F32(s)) => Ok(Node::F32(Box::new(move |row| funcf(f(row), s(row))))),
-    (Node::F32(f) , Node::OptF32(s)) => Ok(Node::OptF32(Box::new(move |row| s(row).map(|s| funcf(f(row), s))))),
-    (Node::OptF32(f) , Node::F32(s)) => Ok(Node::OptF32(Box::new(move |row| f(row).map(|f| funcf(f, s(row)))))),
-    (Node::OptF32(f) , Node::OptF32(s)) => Ok(Node::OptF32(Box::new(move |row| f(row).and_then(|f| s(row).map(|s| funcf(f, s)))))),
-    (Node::F64(f) , Node::F64(s)) => Ok(Node::F64(Box::new(move |row| funcd(f(row), s(row))))),
-    (Node::F64(f) , Node::OptF64(s)) => Ok(Node::OptF64(Box::new(move |row| s(row).map(|s| funcd(f(row), s))))),
-    (Node::OptF64(f) , Node::F64(s)) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|f| funcd(f, s(row)))))),
-    (Node::OptF64(f) , Node::OptF64(s)) => Ok(Node::OptF64(Box::new(move |row| f(row).and_then(|f| s(row).map(|s| funcd(f, s)))))),
+    (Node::F32(f), Node::F32(s)) => Ok(Node::F32(Box::new(move |row| funcf(f(row), s(row))))),
+    (Node::F32(f), Node::OptF32(s)) => Ok(Node::OptF32(Box::new(move |row| {
+      s(row).map(|s| funcf(f(row), s))
+    }))),
+    (Node::OptF32(f), Node::F32(s)) => Ok(Node::OptF32(Box::new(move |row| {
+      f(row).map(|f| funcf(f, s(row)))
+    }))),
+    (Node::OptF32(f), Node::OptF32(s)) => Ok(Node::OptF32(Box::new(move |row| {
+      f(row).and_then(|f| s(row).map(|s| funcf(f, s)))
+    }))),
+    (Node::F64(f), Node::F64(s)) => Ok(Node::F64(Box::new(move |row| funcd(f(row), s(row))))),
+    (Node::F64(f), Node::OptF64(s)) => Ok(Node::OptF64(Box::new(move |row| {
+      s(row).map(|s| funcd(f(row), s))
+    }))),
+    (Node::OptF64(f), Node::F64(s)) => Ok(Node::OptF64(Box::new(move |row| {
+      f(row).map(|f| funcd(f, s(row)))
+    }))),
+    (Node::OptF64(f), Node::OptF64(s)) => Ok(Node::OptF64(Box::new(move |row| {
+      f(row).and_then(|f| s(row).map(|s| funcd(f, s)))
+    }))),
     // F64 or OptF64 is one is of this type
-    (Node::F64(f) , second) => 
-      match second.into_f64()? {
-        Node::F64(s) => Ok(Node::F64(Box::new(move |row| funcd(f(row), s(row))))),
-        Node::OptF64(s) => Ok(Node::OptF64(Box::new(move |row| s(row).map(|s| funcd(f(row), s))))),
-        _ => unreachable!(),
-      },
-    (Node::OptF64(f) , second) =>
-      match second.into_f64()? {
-        Node::F64(s) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|f| funcd(f, s(row)))))),
-        Node::OptF64(s) => Ok(Node::OptF64(Box::new(move |row| f(row).and_then(|f| s(row).map(|s| funcd(f, s)))))),
-        _ => unreachable!(),
-      },
-    (first, Node::F64(s)) =>
-      match first.into_f64()? {
-        Node::F64(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row), s(row))))),
-        Node::OptF64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|f| funcd(f, s(row)))))),
-        _ => unreachable!(),
-      },
-    (first, Node::OptF64(s)) =>
-      match first.into_f64()? {
-        Node::F64(f) => Ok(Node::OptF64(Box::new(move |row| s(row).map(|s| funcd(f(row), s))))),
-        Node::OptF64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).and_then(|f| s(row).map(|s| funcd(f, s)))))),
-        _ => unreachable!(),
-      },
+    (Node::F64(f), second) => match second.into_f64()? {
+      Node::F64(s) => Ok(Node::F64(Box::new(move |row| funcd(f(row), s(row))))),
+      Node::OptF64(s) => Ok(Node::OptF64(Box::new(move |row| {
+        s(row).map(|s| funcd(f(row), s))
+      }))),
+      _ => unreachable!(),
+    },
+    (Node::OptF64(f), second) => match second.into_f64()? {
+      Node::F64(s) => Ok(Node::OptF64(Box::new(move |row| {
+        f(row).map(|f| funcd(f, s(row)))
+      }))),
+      Node::OptF64(s) => Ok(Node::OptF64(Box::new(move |row| {
+        f(row).and_then(|f| s(row).map(|s| funcd(f, s)))
+      }))),
+      _ => unreachable!(),
+    },
+    (first, Node::F64(s)) => match first.into_f64()? {
+      Node::F64(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row), s(row))))),
+      Node::OptF64(f) => Ok(Node::OptF64(Box::new(move |row| {
+        f(row).map(|f| funcd(f, s(row)))
+      }))),
+      _ => unreachable!(),
+    },
+    (first, Node::OptF64(s)) => match first.into_f64()? {
+      Node::F64(f) => Ok(Node::OptF64(Box::new(move |row| {
+        s(row).map(|s| funcd(f(row), s))
+      }))),
+      Node::OptF64(f) => Ok(Node::OptF64(Box::new(move |row| {
+        f(row).and_then(|f| s(row).map(|s| funcd(f, s)))
+      }))),
+      _ => unreachable!(),
+    },
     // F32 or OptF32 is one is of this type (F64 already considered before)
     // WARNING: even if other type is i/u64 or i/u32, MAY BE CHANGED IN THE FUTURE!
-    (Node::F32(f) , second) =>
-      match second.into_f32()? {
-        Node::F32(s) => Ok(Node::F32(Box::new(move |row| funcf(f(row), s(row))))),
-        Node::OptF32(s) => Ok(Node::OptF32(Box::new(move |row| s(row).map(|s| funcf(f(row), s))))),
-        _ => unreachable!(),
-      },
-    (Node::OptF32(f) , second) =>
-      match second.into_f32()? {
-        Node::F32(s) => Ok(Node::OptF32(Box::new(move |row| f(row).map(|f| funcf(f, s(row)))))),
-        Node::OptF32(s) => Ok(Node::OptF32(Box::new(move |row| f(row).and_then(|f| s(row).map(|s| funcf(f, s)))))),
-        _ => unreachable!(),
-      },
-    (first, Node::F32(s)) =>
-      match first.into_f32()? {
-        Node::F32(f) => Ok(Node::F32(Box::new(move |row| funcf(f(row), s(row))))),
-        Node::OptF32(f) => Ok(Node::OptF32(Box::new(move |row| f(row).map(|f| funcf(f, s(row)))))),
-        _ => unreachable!(),
-      },
-    (first, Node::OptF32(s)) =>
-      match first.into_f32()? {
-        Node::F32(f) => Ok(Node::OptF32(Box::new(move |row| s(row).map(|s| funcf(f(row), s))))),
-        Node::OptF32(f) => Ok(Node::OptF32(Box::new(move |row| f(row).and_then(|f| s(row).map(|s| funcf(f, s)))))),
-        _ => unreachable!(),
-      },
+    (Node::F32(f), second) => match second.into_f32()? {
+      Node::F32(s) => Ok(Node::F32(Box::new(move |row| funcf(f(row), s(row))))),
+      Node::OptF32(s) => Ok(Node::OptF32(Box::new(move |row| {
+        s(row).map(|s| funcf(f(row), s))
+      }))),
+      _ => unreachable!(),
+    },
+    (Node::OptF32(f), second) => match second.into_f32()? {
+      Node::F32(s) => Ok(Node::OptF32(Box::new(move |row| {
+        f(row).map(|f| funcf(f, s(row)))
+      }))),
+      Node::OptF32(s) => Ok(Node::OptF32(Box::new(move |row| {
+        f(row).and_then(|f| s(row).map(|s| funcf(f, s)))
+      }))),
+      _ => unreachable!(),
+    },
+    (first, Node::F32(s)) => match first.into_f32()? {
+      Node::F32(f) => Ok(Node::F32(Box::new(move |row| funcf(f(row), s(row))))),
+      Node::OptF32(f) => Ok(Node::OptF32(Box::new(move |row| {
+        f(row).map(|f| funcf(f, s(row)))
+      }))),
+      _ => unreachable!(),
+    },
+    (first, Node::OptF32(s)) => match first.into_f32()? {
+      Node::F32(f) => Ok(Node::OptF32(Box::new(move |row| {
+        s(row).map(|s| funcf(f(row), s))
+      }))),
+      Node::OptF32(f) => Ok(Node::OptF32(Box::new(move |row| {
+        f(row).and_then(|f| s(row).map(|s| funcf(f, s)))
+      }))),
+      _ => unreachable!(),
+    },
     // Else (no F32, no F64) => use F32 for 1 or 2 bytes type and f64 for 4 and 8 byte types?
     // So far, simpler to use f64 everywhere...
-    (first, second) =>
-      match (first.into_f64()?, second.into_f64()?) {
-        (Node::F64(f) , Node::F64(s)) => Ok(Node::F64(Box::new(move |row| funcd(f(row), s(row))))),
-        (Node::F64(f) , Node::OptF64(s)) => Ok(Node::OptF64(Box::new(move |row| s(row).map(|s| funcd(f(row), s))))),
-        (Node::OptF64(f) , Node::F64(s)) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|f| funcd(f, s(row)))))),
-        (Node::OptF64(f) , Node::OptF64(s)) => Ok(Node::OptF64(Box::new(move |row| f(row).and_then(|f| s(row).map(|s| funcd(f, s)))))),
-        _ => unreachable!(),
-      },
+    (first, second) => match (first.into_f64()?, second.into_f64()?) {
+      (Node::F64(f), Node::F64(s)) => Ok(Node::F64(Box::new(move |row| funcd(f(row), s(row))))),
+      (Node::F64(f), Node::OptF64(s)) => Ok(Node::OptF64(Box::new(move |row| {
+        s(row).map(|s| funcd(f(row), s))
+      }))),
+      (Node::OptF64(f), Node::F64(s)) => Ok(Node::OptF64(Box::new(move |row| {
+        f(row).map(|f| funcd(f, s(row)))
+      }))),
+      (Node::OptF64(f), Node::OptF64(s)) => Ok(Node::OptF64(Box::new(move |row| {
+        f(row).and_then(|f| s(row).map(|s| funcd(f, s)))
+      }))),
+      _ => unreachable!(),
+    },
   }
 }
 
 fn single_1arg_f64_func<T: Table, D>(
   it: &mut Peekable<Rev<Iter<Token>>>,
   table: &T,
-  funcd: D
+  funcd: D,
 ) -> Result<Node<T::RowType>, String>
-  where
-    D: 'static + Fn(f64) -> f64  + Sync + Send,
+where
+  D: 'static + Fn(f64) -> f64 + Sync + Send,
 {
   let elem = compile_recur(it, table)?;
   match elem {
@@ -1070,73 +1298,89 @@ fn single_1arg_f64_func<T: Table, D>(
     Node::I64(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row) as f64)))),
     Node::F32(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row) as f64)))),
     Node::F64(f) => Ok(Node::F64(Box::new(move |row| funcd(f(row))))),
-    Node::OptU8(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
-    Node::OptU16(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
-    Node::OptU32(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
-    Node::OptU64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
-    Node::OptI8(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
-    Node::OptI16(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
-    Node::OptI32(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
-    Node::OptI64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
-    Node::OptF32(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r as f64))))),
+    Node::OptU8(f) => Ok(Node::OptF64(Box::new(move |row| {
+      f(row).map(|r| funcd(r as f64))
+    }))),
+    Node::OptU16(f) => Ok(Node::OptF64(Box::new(move |row| {
+      f(row).map(|r| funcd(r as f64))
+    }))),
+    Node::OptU32(f) => Ok(Node::OptF64(Box::new(move |row| {
+      f(row).map(|r| funcd(r as f64))
+    }))),
+    Node::OptU64(f) => Ok(Node::OptF64(Box::new(move |row| {
+      f(row).map(|r| funcd(r as f64))
+    }))),
+    Node::OptI8(f) => Ok(Node::OptF64(Box::new(move |row| {
+      f(row).map(|r| funcd(r as f64))
+    }))),
+    Node::OptI16(f) => Ok(Node::OptF64(Box::new(move |row| {
+      f(row).map(|r| funcd(r as f64))
+    }))),
+    Node::OptI32(f) => Ok(Node::OptF64(Box::new(move |row| {
+      f(row).map(|r| funcd(r as f64))
+    }))),
+    Node::OptI64(f) => Ok(Node::OptF64(Box::new(move |row| {
+      f(row).map(|r| funcd(r as f64))
+    }))),
+    Node::OptF32(f) => Ok(Node::OptF64(Box::new(move |row| {
+      f(row).map(|r| funcd(r as f64))
+    }))),
     Node::OptF64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r))))),
     _ => Err(String::from("Incompatible arg for func")),
   }
 }
 
-
-fn parse_func<T, O>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Result<Node<T::RowType>, String>
-  where
-    T: Table,
-    O: FromStr + NodeFrom + Default
+fn parse_func<T, O>(
+  it: &mut Peekable<Rev<Iter<Token>>>,
+  table: &T,
+) -> Result<Node<T::RowType>, String>
+where
+  T: Table,
+  O: FromStr + NodeFrom + Default,
 {
   let elem = compile_recur(it, table)?;
   match elem {
-    Node::String(f) => {
-      Ok(O::node_from::<T::RowType>(
-        Box::new(
-          move |row| O::from_str(f(row).as_str()).unwrap_or_default())
-      ))
-    },
-    Node::OptString(f) => {
-      Ok(O::node_from::<T::RowType>(
-        Box::new(
-          move |row| f(row).map(
-              |s| O::from_str(s.as_str()).unwrap_or_default())
-            .unwrap_or(O::default()))
-      ))
-    },
-    _ => Err(String::from("Parse only possible for input String"))
+    Node::String(f) => Ok(O::node_from::<T::RowType>(Box::new(move |row| {
+      O::from_str(f(row).as_str()).unwrap_or_default()
+    }))),
+    Node::OptString(f) => Ok(O::node_from::<T::RowType>(Box::new(move |row| {
+      f(row)
+        .map(|s| O::from_str(s.as_str()).unwrap_or_default())
+        .unwrap_or(O::default())
+    }))),
+    _ => Err(String::from("Parse only possible for input String")),
   }
 }
 
-fn parse_opt_func<T, O>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Result<Node<T::RowType>, String>
-  where
-    T: Table,
-    O: FromStr + NodeFrom + Default
+fn parse_opt_func<T, O>(
+  it: &mut Peekable<Rev<Iter<Token>>>,
+  table: &T,
+) -> Result<Node<T::RowType>, String>
+where
+  T: Table,
+  O: FromStr + NodeFrom + Default,
 {
   let elem = compile_recur(it, table)?;
   match elem {
-    Node::String(f) => {
-      Ok(O::opt_node_from::<T::RowType>(
-        Box::new(
-          move |row| O::from_str(f(row).as_str()).ok()
-      )))
-    },
-    Node::OptString(f) => {
-      Ok(O::opt_node_from::<T::RowType>(
-        Box::new(
-          move |row| f(row).map(|s| O::from_str(s.as_str()).ok()).flatten()
-      )))
-    },
-    _ => Err(String::from("Optional parse only possible for input String or OptString"))
+    Node::String(f) => Ok(O::opt_node_from::<T::RowType>(Box::new(move |row| {
+      O::from_str(f(row).as_str()).ok()
+    }))),
+    Node::OptString(f) => Ok(O::opt_node_from::<T::RowType>(Box::new(move |row| {
+      f(row).map(|s| O::from_str(s.as_str()).ok()).flatten()
+    }))),
+    _ => Err(String::from(
+      "Optional parse only possible for input String or OptString",
+    )),
   }
 }
 
 /// Build a single closure to be called from the given list of tokens in the postfix order
 /// (i.e. the input is the output of the shunting-yard algorithm).
 /// The Node is a simple enum containing the the closure associated with its return type.
-pub fn compile<T: Table>(postfix_tokens: Vec<Token>, table: &T) -> Result<Node<T::RowType>, String> {
+pub fn compile<T: Table>(
+  postfix_tokens: Vec<Token>,
+  table: &T,
+) -> Result<Node<T::RowType>, String> {
   /*println!("Postfix:");
   for t in postfix_tokens.iter() {
     println!("{:?}", t);
@@ -1148,7 +1392,10 @@ pub fn compile<T: Table>(postfix_tokens: Vec<Token>, table: &T) -> Result<Node<T
   compile_recur(&mut postfix_tokens.iter().rev().peekable(), table)
 }
 
-fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Result<Node<T::RowType>, String> {
+fn compile_recur<T: Table>(
+  it: &mut Peekable<Rev<Iter<Token>>>,
+  table: &T,
+) -> Result<Node<T::RowType>, String> {
   match it.next() {
     None => Err(String::from("Tokens depleted!")),
     Some(token) => {
@@ -1172,249 +1419,364 @@ fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Re
             Cast::F64 => elem.cast_as_f64(),
             Cast::String => elem.cast_as_string(),
           }
-        },
-        Token::Function(f) => 
-          match f {
-            Func::Abs => abs_func(it, table),
-            // Single f32 or f64 arg
-            Func::Sqrt => single_real_arg_func(it, table, |f| f.sqrt(), |d| d.sqrt()),
-            Func::Exp => single_real_arg_func(it, table, |f| f.exp(), |d| d.exp()),
-            Func::Ln => single_real_arg_func(it, table, |f| f.ln(), |d| d.ln()),
-            Func::Log10 => single_real_arg_func(it, table, |f| f.log10(), |d| d.log10()),
-            Func::ToRadians => single_real_arg_func(it, table, |f| f.to_radians(), |d| d.to_radians()),
-            Func::ToDegrees => single_real_arg_func(it, table, |f| f.to_degrees(), |d| d.to_degrees()),
-            Func::Sin => single_real_arg_func(it, table, |f| f.sin(), |d| d.sin()),
-            Func::Cos => single_real_arg_func(it, table, |f| f.cos(), |d| d.cos()),
-            Func::Tan => single_real_arg_func(it, table, |f| f.tan(), |d| d.tan()),
-            Func::Asin => single_real_arg_func(it, table, |f| f.asin(), |d| d.asin()),
-            Func::Acos => single_real_arg_func(it, table, |f| f.acos(), |d| d.acos()),
-            Func::Atan => single_real_arg_func(it, table, |f| f.atan(), |d| d.atan()),
-            // Parse
-            Func::ParseBool => parse_func::<T, bool>(it, table),
-            Func::ParseU8 => parse_func::<T, u8>(it, table),
-            Func::ParseU16 => parse_func::<T, u16>(it, table),
-            Func::ParseU32 => parse_func::<T, u32>(it, table),
-            Func::ParseU64 => parse_func::<T, u64>(it, table),
-            Func::ParseI8 => parse_func::<T, i8>(it, table),
-            Func::ParseI16 => parse_func::<T, i16>(it, table),
-            Func::ParseI32 => parse_func::<T, i32>(it, table),
-            Func::ParseI64 => parse_func::<T, i64>(it, table),
-            Func::ParseF32 => parse_func::<T, f32>(it, table),
-            Func::ParseF64 => parse_func::<T, f64>(it, table),
-            Func::ParseOptBool => parse_opt_func::<T, bool>(it, table),
-            Func::ParseOptU8 => parse_opt_func::<T, u8>(it, table),
-            Func::ParseOptU16 => parse_opt_func::<T, u16>(it, table),
-            Func::ParseOptU32 => parse_opt_func::<T, u32>(it, table),
-            Func::ParseOptU64 => parse_opt_func::<T, u64>(it, table),
-            Func::ParseOptI8 => parse_opt_func::<T, i8>(it, table),
-            Func::ParseOptI16 => parse_opt_func::<T, i16>(it, table),
-            Func::ParseOptI32 => parse_opt_func::<T, i32>(it, table),
-            Func::ParseOptI64 => parse_opt_func::<T, i64>(it, table),
-            Func::ParseOptF32 => parse_opt_func::<T, f32>(it, table),
-            Func::ParseOptF64 => parse_opt_func::<T, f64>(it, table),
-            // 2x f32 or f64 args
-            Func::Pow => double_real_arg_func(it, table, |f, s| f.powf(s), |f, s| f.powf(s)),
-            Func::Atan2 => double_real_arg_func(it, table, |f, s| f.atan2(s), |f, s| f.atan2(s)),
-            // Format
-            Func::Format => {
-              let val = compile_recur(it, table)?;
-              if let Some(&&Token::Literal(Literal::String(fmt))) = it.peek().as_ref() {
-                // The format is the same for all rows
-                let formatter = Format::parse(&fmt).map_err(|e| e.to_string())?;
-                it.next(); // Consume the peeked token
-                match formatter {
-                  Format::IntFormat(int_fmt) => 
-                    match val {
-                      Node::U8(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
-                      Node::U16(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
-                      Node::U32(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
-                      Node::U64(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
-                      Node::I8(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
-                      Node::I16(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
-                      Node::I32(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
-                      Node::I64(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
-                      _ => Err(String::from("IntFormat available only with type U8-64 or I8-64"))
-                    },
-                  Format::FloatFormat(float_fmt) =>
-                    match val {
-                      Node::F32(val) => Ok(Node::String(Box::new(move |row| float_fmt.format(val(row))))),
-                      Node::F64(val) => Ok(Node::String(Box::new(move |row| float_fmt.format(val(row))))),
-                      _ => Err(String::from("FloatFormat available only with type F32 or F64"))
-                    },
-                }
-              } else {
-                Err(String::from("The fmt method argument 1/2 must be a constant like '%+010d'."))
-              }
-            },
-            Func::FormatOpt => {
-              let val = compile_recur(it, table)?;
-              let null_value = if let Some(&&Token::Literal(Literal::String(null_placeholder))) = it.peek().as_ref() {
-                it.next(); // Consume the peeked token
-                Ok(null_placeholder.clone())
-              } else {
-                Err(String::from("The fmt_opt method argument 2/3 must be a constant like '-999'."))
-              }?;
-              if let Some(&&Token::Literal(Literal::String(fmt))) = it.peek().as_ref() {
-                // The format is the same for all rows
-                let formatter = Format::parse(&fmt).map_err(|e| e.to_string())?;
-                it.next(); // Consume the peeked token
-                match formatter {
-                  Format::IntFormat(int_fmt) =>
-                    match val {
-                      Node::OptU8(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
-                      Node::OptU16(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
-                      Node::OptU32(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
-                      Node::OptU64(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
-                      Node::OptI8(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
-                      Node::OptI16(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
-                      Node::OptI32(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
-                      Node::OptI64(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| int_fmt.format(v))))),
-                      _ => Err(String::from("IntFormat available only with type OptU8-64 or OptI8-64"))
-                    },
-                  Format::FloatFormat(float_fmt) =>
-                    match val {
-                      Node::OptF32(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| float_fmt.format(v))))),
-                      Node::OptF64(val) => Ok(Node::String(Box::new(move |row| val(row).map_or(null_value.clone(), |v| float_fmt.format(v))))),
-                      _ => Err(String::from("FloatFormat available only with type OptF32 or OptF64"))
-                    },
-                }
-              } else {
-                Err(String::from("The fmt_opt method argument 1/3 must be a constant like '%+010d'."))
-              }
-            },
-            // Astrometric functions
-            Func::JName => {
-              let de_deg = compile_recur(it, table)?.into_f64()?;
-              let ra_deg = compile_recur(it, table)?.into_f64()?;
-              if let Some(&&Token::Literal(Literal::String(fmt))) = it.peek().as_ref() {
-                // The format is the same for all rows
-                let jnfmt = JNameFmt::from_str(fmt).map_err(|e| e.to_string())?;
-                it.next(); // Consume the peeked token
-                match (ra_deg, de_deg) {
-                  // Both are F64
-                  (Node::F64(ra_deg), Node::F64(de_deg)) => {
-                    Ok(Node::String(Box::new(move |row| jnfmt.to_str(ra_deg(row), de_deg(row)))))
-                  },
-                  // At least one is an OptF64
-                  (ra_deg, de_deg) => {
-                    let ra_deg = ra_deg.into_opt()?;
-                    let de_deg = de_deg.into_opt()?;
-                    match (ra_deg, de_deg) {
-                      (Node::OptF64(ra_deg), Node::OptF64(de_deg)) => {
-                        Ok(Node::OptString(Box::new(
-                          move |row|
-                            match(ra_deg(row), de_deg(row)) {
-                              (Some(ra), Some(de)) => Some(jnfmt.to_str(ra, de)),
-                              _ => None,
-                            }
-                        )))
-                      },
-                      _ => unreachable!()
-                    }
-                  }
-                }
-              } else {
-                Err(String::from("The Jname argument 1/3 must be a constant."))
-                // The format is different for each row
-                /*let fmt = compile_recur(it, table)?;
-                match (fmt, ra_deg, de_deg) {
-                  (Node::String(fmt), Node::F64(ra_deg), Node::F64(de_deg)) => {
-                    todo!()
-                  },
-                  (fmt, ra_deg, de_deg) => {
-                    todo!()
-                  }
-                }*/
-              }
-            },
-            Func::Jd2Mjd => single_1arg_f64_func(it, table, jd2mjd),
-            Func::Mjd2Jd => single_1arg_f64_func(it, table, mjd2jd),
-            Func::Mjd2JulianEpoch => single_1arg_f64_func(it, table, mjd2julian_epoch),
-            Func::JulianEpoch2Mjd => single_1arg_f64_func(it, table, julian_epoch2mjd),
-            Func::Haversine => {
-              let de2_deg = compile_recur(it, table)?.into_f64()?;
-              let ra2_deg = compile_recur(it, table)?.into_f64()?;
-              let de1_deg = compile_recur(it, table)?.into_f64()?;
-              let ra1_deg = compile_recur(it, table)?.into_f64()?;
-              match (ra1_deg, de1_deg, ra2_deg, de2_deg) {
-                // Check if all F64 or one OptF64!!
-                (
-                  Node::F64(ra1_deg), Node::F64(de1_deg),
-                  Node::F64(ra2_deg), Node::F64(de2_deg)
-                ) =>
-                  Ok(
-                    Node::F64(
-                      Box::new(
-                        move |row| haversine_dist_deg(ra1_deg(row), de1_deg(row), ra2_deg(row), de2_deg(row))
-                    ))),
-                // If at least one input is nullable, make all of them nullable (not to have to
-                // deal with the 2^4 = 16 possibilities).
-                (ra1_deg, de1_deg, ra2_deg, de2_deg) => {
-                  let ra1_deg = ra1_deg.into_opt()?;
-                  let de1_deg = de1_deg.into_opt()?;
-                  let ra2_deg = ra2_deg.into_opt()?;
-                  let de2_deg = de2_deg.into_opt()?;
-                  match (ra1_deg, de1_deg, ra2_deg, de2_deg) {
-                    (
-                      Node::OptF64(ra1_deg), Node::OptF64(de1_deg),
-                      Node::OptF64(ra2_deg), Node::OptF64(de2_deg)
-                    ) =>
-                      Ok(
-                        Node::OptF64(
-                          Box::new(
-                            move |row|
-                              match(ra1_deg(row), de1_deg(row), ra2_deg(row), de2_deg(row)) {
-                                (Some(ra1), Some(de1), Some(ra2), Some(de2)) => Some(haversine_dist_deg(ra1, de1, ra2, de2)),
-                                _ => None,
-                              }
-                        ))),
-                    _ => unreachable!()
-                  }
+        }
+        Token::Function(f) => match f {
+          Func::Abs => abs_func(it, table),
+          // Single f32 or f64 arg
+          Func::Sqrt => single_real_arg_func(it, table, |f| f.sqrt(), |d| d.sqrt()),
+          Func::Exp => single_real_arg_func(it, table, |f| f.exp(), |d| d.exp()),
+          Func::Ln => single_real_arg_func(it, table, |f| f.ln(), |d| d.ln()),
+          Func::Log10 => single_real_arg_func(it, table, |f| f.log10(), |d| d.log10()),
+          Func::ToRadians => {
+            single_real_arg_func(it, table, |f| f.to_radians(), |d| d.to_radians())
+          }
+          Func::ToDegrees => {
+            single_real_arg_func(it, table, |f| f.to_degrees(), |d| d.to_degrees())
+          }
+          Func::Sin => single_real_arg_func(it, table, |f| f.sin(), |d| d.sin()),
+          Func::Cos => single_real_arg_func(it, table, |f| f.cos(), |d| d.cos()),
+          Func::Tan => single_real_arg_func(it, table, |f| f.tan(), |d| d.tan()),
+          Func::Asin => single_real_arg_func(it, table, |f| f.asin(), |d| d.asin()),
+          Func::Acos => single_real_arg_func(it, table, |f| f.acos(), |d| d.acos()),
+          Func::Atan => single_real_arg_func(it, table, |f| f.atan(), |d| d.atan()),
+          // Parse
+          Func::ParseBool => parse_func::<T, bool>(it, table),
+          Func::ParseU8 => parse_func::<T, u8>(it, table),
+          Func::ParseU16 => parse_func::<T, u16>(it, table),
+          Func::ParseU32 => parse_func::<T, u32>(it, table),
+          Func::ParseU64 => parse_func::<T, u64>(it, table),
+          Func::ParseI8 => parse_func::<T, i8>(it, table),
+          Func::ParseI16 => parse_func::<T, i16>(it, table),
+          Func::ParseI32 => parse_func::<T, i32>(it, table),
+          Func::ParseI64 => parse_func::<T, i64>(it, table),
+          Func::ParseF32 => parse_func::<T, f32>(it, table),
+          Func::ParseF64 => parse_func::<T, f64>(it, table),
+          Func::ParseOptBool => parse_opt_func::<T, bool>(it, table),
+          Func::ParseOptU8 => parse_opt_func::<T, u8>(it, table),
+          Func::ParseOptU16 => parse_opt_func::<T, u16>(it, table),
+          Func::ParseOptU32 => parse_opt_func::<T, u32>(it, table),
+          Func::ParseOptU64 => parse_opt_func::<T, u64>(it, table),
+          Func::ParseOptI8 => parse_opt_func::<T, i8>(it, table),
+          Func::ParseOptI16 => parse_opt_func::<T, i16>(it, table),
+          Func::ParseOptI32 => parse_opt_func::<T, i32>(it, table),
+          Func::ParseOptI64 => parse_opt_func::<T, i64>(it, table),
+          Func::ParseOptF32 => parse_opt_func::<T, f32>(it, table),
+          Func::ParseOptF64 => parse_opt_func::<T, f64>(it, table),
+          // 2x f32 or f64 args
+          Func::Pow => double_real_arg_func(it, table, |f, s| f.powf(s), |f, s| f.powf(s)),
+          Func::Atan2 => double_real_arg_func(it, table, |f, s| f.atan2(s), |f, s| f.atan2(s)),
+          // Format
+          Func::Format => {
+            let val = compile_recur(it, table)?;
+            if let Some(&&Token::Literal(Literal::String(fmt))) = it.peek().as_ref() {
+              // The format is the same for all rows
+              let formatter = Format::parse(&fmt).map_err(|e| e.to_string())?;
+              it.next(); // Consume the peeked token
+              match formatter {
+                Format::IntFormat(int_fmt) => match val {
+                  Node::U8(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
+                  Node::U16(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
+                  Node::U32(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
+                  Node::U64(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
+                  Node::I8(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
+                  Node::I16(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
+                  Node::I32(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
+                  Node::I64(val) => Ok(Node::String(Box::new(move |row| int_fmt.format(val(row))))),
+                  _ => Err(String::from(
+                    "IntFormat available only with type U8-64 or I8-64",
+                  )),
+                },
+                Format::FloatFormat(float_fmt) => match val {
+                  Node::F32(val) => Ok(Node::String(Box::new(move |row| {
+                    float_fmt.format(val(row))
+                  }))),
+                  Node::F64(val) => Ok(Node::String(Box::new(move |row| {
+                    float_fmt.format(val(row))
+                  }))),
+                  _ => Err(String::from(
+                    "FloatFormat available only with type F32 or F64",
+                  )),
                 },
               }
-            },
-            Func::PmPropagate => {
-              let epoch_diff_yr = compile_recur(it, table)?.into_f64()?;
-              let pm_de_mas_per_yr = compile_recur(it, table)?.into_f64()?;
-              let pm_ra_mas_per_yr = compile_recur(it, table)?.into_f64()?;
-              let de_deg = compile_recur(it, table)?.into_f64()?;
-              let ra_deg = compile_recur(it, table)?.into_f64()?;
-              match (ra_deg, de_deg, pm_ra_mas_per_yr, pm_de_mas_per_yr, epoch_diff_yr) {
+            } else {
+              Err(String::from(
+                "The fmt method argument 1/2 must be a constant like '%+010d'.",
+              ))
+            }
+          }
+          Func::FormatOpt => {
+            let val = compile_recur(it, table)?;
+            let null_value = if let Some(&&Token::Literal(Literal::String(null_placeholder))) =
+              it.peek().as_ref()
+            {
+              it.next(); // Consume the peeked token
+              Ok(null_placeholder.clone())
+            } else {
+              Err(String::from(
+                "The fmt_opt method argument 2/3 must be a constant like '-999'.",
+              ))
+            }?;
+            if let Some(&&Token::Literal(Literal::String(fmt))) = it.peek().as_ref() {
+              // The format is the same for all rows
+              let formatter = Format::parse(&fmt).map_err(|e| e.to_string())?;
+              it.next(); // Consume the peeked token
+              match formatter {
+                Format::IntFormat(int_fmt) => match val {
+                  Node::OptU8(val) => Ok(Node::String(Box::new(move |row| {
+                    val(row).map_or(null_value.clone(), |v| int_fmt.format(v))
+                  }))),
+                  Node::OptU16(val) => Ok(Node::String(Box::new(move |row| {
+                    val(row).map_or(null_value.clone(), |v| int_fmt.format(v))
+                  }))),
+                  Node::OptU32(val) => Ok(Node::String(Box::new(move |row| {
+                    val(row).map_or(null_value.clone(), |v| int_fmt.format(v))
+                  }))),
+                  Node::OptU64(val) => Ok(Node::String(Box::new(move |row| {
+                    val(row).map_or(null_value.clone(), |v| int_fmt.format(v))
+                  }))),
+                  Node::OptI8(val) => Ok(Node::String(Box::new(move |row| {
+                    val(row).map_or(null_value.clone(), |v| int_fmt.format(v))
+                  }))),
+                  Node::OptI16(val) => Ok(Node::String(Box::new(move |row| {
+                    val(row).map_or(null_value.clone(), |v| int_fmt.format(v))
+                  }))),
+                  Node::OptI32(val) => Ok(Node::String(Box::new(move |row| {
+                    val(row).map_or(null_value.clone(), |v| int_fmt.format(v))
+                  }))),
+                  Node::OptI64(val) => Ok(Node::String(Box::new(move |row| {
+                    val(row).map_or(null_value.clone(), |v| int_fmt.format(v))
+                  }))),
+                  _ => Err(String::from(
+                    "IntFormat available only with type OptU8-64 or OptI8-64",
+                  )),
+                },
+                Format::FloatFormat(float_fmt) => match val {
+                  Node::OptF32(val) => Ok(Node::String(Box::new(move |row| {
+                    val(row).map_or(null_value.clone(), |v| float_fmt.format(v))
+                  }))),
+                  Node::OptF64(val) => Ok(Node::String(Box::new(move |row| {
+                    val(row).map_or(null_value.clone(), |v| float_fmt.format(v))
+                  }))),
+                  _ => Err(String::from(
+                    "FloatFormat available only with type OptF32 or OptF64",
+                  )),
+                },
+              }
+            } else {
+              Err(String::from(
+                "The fmt_opt method argument 1/3 must be a constant like '%+010d'.",
+              ))
+            }
+          }
+          // Astrometric functions
+          Func::Hpx => {
+            let de_deg = compile_recur(it, table)?.into_f64()?;
+            let ra_deg = compile_recur(it, table)?.into_f64()?;
+            if let Some(&&Token::Literal(Literal::U8(depth))) = it.peek().as_ref() {
+              let depth = *depth;
+              it.next();
+              match (ra_deg, de_deg) {
                 // Check if all F64 or at least one OptF64!!
-                (
-                  Node::F64(ra), Node::F64(de),
-                  Node::F64(pmra), Node::F64(pmde),
-                  Node::F64(dt)) =>
-                  Ok(Node::Array2xF64(Box::new(move |row| pm_propagate_usual_units(ra(row), de(row), pmra(row), pmde(row), dt(row))))),
-                // If at least one input is nullable, make all of them nullable (not to have to
-                // deal with the 2^5 = 32 possibilities).
-                (ra_deg, de_deg, pm_ra_mas_per_yr, pm_de_mas_per_yr, epoch_diff_yr) => {
+                (Node::F64(ra_deg), Node::F64(de_deg)) => Ok(Node::U64(Box::new(move |row| {
+                  hash(depth, ra_deg(row).to_radians(), de_deg(row).to_radians())
+                }))),
+                (ra_deg, de_deg) => {
                   let ra_deg = ra_deg.into_opt()?;
                   let de_deg = de_deg.into_opt()?;
-                  let pm_ra_mas_per_yr = pm_ra_mas_per_yr.into_opt()?;
-                  let pm_de_mas_per_yr = pm_de_mas_per_yr.into_opt()?;
-                  let epoch_diff_yr = epoch_diff_yr.into_opt()?;
-                  match (ra_deg, de_deg, pm_ra_mas_per_yr, pm_de_mas_per_yr, epoch_diff_yr) {
-                    (
-                      Node::OptF64(ra_deg), Node::OptF64(de_deg),
-                      Node::OptF64(pm_ra_mas_per_yr), Node::OptF64(pm_de_mas_per_yr),
-                      Node::OptF64(epoch_diff_yr)
-                    ) =>
-                      Ok(
-                        Node::OptArray2xF64(
-                          Box::new(
-                            move |row|
-                              match(ra_deg(row), de_deg(row), pm_ra_mas_per_yr(row), pm_de_mas_per_yr(row), epoch_diff_yr(row)) {
-                                (Some(ra), Some(de), Some(pmra), Some(pmde), Some(dt)) => Some(pm_propagate_usual_units(ra, de, pmra, pmde, dt)),
-                                _ => None,
-                              }
-                          ))),
-                    _ => unreachable!()
+                  match (ra_deg, de_deg) {
+                    (Node::OptF64(ra_deg), Node::OptF64(de_deg)) => {
+                      Ok(Node::OptU64(Box::new(move |row| {
+                        match (ra_deg(row), de_deg(row)) {
+                          (Some(ra), Some(de)) => {
+                            Some(hash(depth, ra.to_radians(), de.to_radians()))
+                          }
+                          _ => None,
+                        }
+                      })))
+                    }
+                    _ => unreachable!(),
                   }
-                },
+                }
               }
-            },
-          },
+            } else {
+              let depth = compile_recur(it, table)?.into_u8()?;
+              match (depth, ra_deg, de_deg) {
+                // Check if all F64 or at least one OptF64!!
+                (Node::U8(depth), Node::F64(ra_deg), Node::F64(de_deg)) => {
+                  Ok(Node::U64(Box::new(move |row| {
+                    hash(
+                      depth(row),
+                      ra_deg(row).to_radians(),
+                      de_deg(row).to_radians(),
+                    )
+                  })))
+                }
+                (depth, ra_deg, de_deg) => {
+                  let depth = depth.into_opt()?;
+                  let ra_deg = ra_deg.into_opt()?;
+                  let de_deg = de_deg.into_opt()?;
+                  match (depth, ra_deg, de_deg) {
+                    (Node::OptU8(depth), Node::OptF64(ra_deg), Node::OptF64(de_deg)) => {
+                      Ok(Node::OptU64(Box::new(move |row| {
+                        match (depth(row), ra_deg(row), de_deg(row)) {
+                          (Some(depth), Some(ra), Some(de)) => {
+                            Some(hash(depth, ra.to_radians(), de.to_radians()))
+                          }
+                          _ => None,
+                        }
+                      })))
+                    }
+                    _ => unreachable!(),
+                  }
+                }
+              }
+            }
+          }
+          Func::JName => {
+            let de_deg = compile_recur(it, table)?.into_f64()?;
+            let ra_deg = compile_recur(it, table)?.into_f64()?;
+            if let Some(&&Token::Literal(Literal::String(fmt))) = it.peek().as_ref() {
+              // The format is the same for all rows
+              let jnfmt = JNameFmt::from_str(fmt).map_err(|e| e.to_string())?;
+              it.next(); // Consume the peeked token
+              match (ra_deg, de_deg) {
+                // Both are F64
+                (Node::F64(ra_deg), Node::F64(de_deg)) => Ok(Node::String(Box::new(move |row| {
+                  jnfmt.to_str(ra_deg(row), de_deg(row))
+                }))),
+                // At least one is an OptF64
+                (ra_deg, de_deg) => {
+                  let ra_deg = ra_deg.into_opt()?;
+                  let de_deg = de_deg.into_opt()?;
+                  match (ra_deg, de_deg) {
+                    (Node::OptF64(ra_deg), Node::OptF64(de_deg)) => {
+                      Ok(Node::OptString(Box::new(move |row| {
+                        match (ra_deg(row), de_deg(row)) {
+                          (Some(ra), Some(de)) => Some(jnfmt.to_str(ra, de)),
+                          _ => None,
+                        }
+                      })))
+                    }
+                    _ => unreachable!(),
+                  }
+                }
+              }
+            } else {
+              Err(String::from("The Jname argument 1/3 must be a constant."))
+              // The format is different for each row
+              /*let fmt = compile_recur(it, table)?;
+              match (fmt, ra_deg, de_deg) {
+                (Node::String(fmt), Node::F64(ra_deg), Node::F64(de_deg)) => {
+                  todo!()
+                },
+                (fmt, ra_deg, de_deg) => {
+                  todo!()
+                }
+              }*/
+            }
+          }
+          Func::Jd2Mjd => single_1arg_f64_func(it, table, jd2mjd),
+          Func::Mjd2Jd => single_1arg_f64_func(it, table, mjd2jd),
+          Func::Mjd2JulianEpoch => single_1arg_f64_func(it, table, mjd2julian_epoch),
+          Func::JulianEpoch2Mjd => single_1arg_f64_func(it, table, julian_epoch2mjd),
+          Func::Haversine => {
+            let de2_deg = compile_recur(it, table)?.into_f64()?;
+            let ra2_deg = compile_recur(it, table)?.into_f64()?;
+            let de1_deg = compile_recur(it, table)?.into_f64()?;
+            let ra1_deg = compile_recur(it, table)?.into_f64()?;
+            match (ra1_deg, de1_deg, ra2_deg, de2_deg) {
+              // Check if all F64 or one OptF64!!
+              (Node::F64(ra1_deg), Node::F64(de1_deg), Node::F64(ra2_deg), Node::F64(de2_deg)) => {
+                Ok(Node::F64(Box::new(move |row| {
+                  haversine_dist_deg(ra1_deg(row), de1_deg(row), ra2_deg(row), de2_deg(row))
+                })))
+              }
+              // If at least one input is nullable, make all of them nullable (not to have to
+              // deal with the 2^4 = 16 possibilities).
+              (ra1_deg, de1_deg, ra2_deg, de2_deg) => {
+                let ra1_deg = ra1_deg.into_opt()?;
+                let de1_deg = de1_deg.into_opt()?;
+                let ra2_deg = ra2_deg.into_opt()?;
+                let de2_deg = de2_deg.into_opt()?;
+                match (ra1_deg, de1_deg, ra2_deg, de2_deg) {
+                  (
+                    Node::OptF64(ra1_deg),
+                    Node::OptF64(de1_deg),
+                    Node::OptF64(ra2_deg),
+                    Node::OptF64(de2_deg),
+                  ) => Ok(Node::OptF64(Box::new(move |row| {
+                    match (ra1_deg(row), de1_deg(row), ra2_deg(row), de2_deg(row)) {
+                      (Some(ra1), Some(de1), Some(ra2), Some(de2)) => {
+                        Some(haversine_dist_deg(ra1, de1, ra2, de2))
+                      }
+                      _ => None,
+                    }
+                  }))),
+                  _ => unreachable!(),
+                }
+              }
+            }
+          }
+          Func::PmPropagate => {
+            let epoch_diff_yr = compile_recur(it, table)?.into_f64()?;
+            let pm_de_mas_per_yr = compile_recur(it, table)?.into_f64()?;
+            let pm_ra_mas_per_yr = compile_recur(it, table)?.into_f64()?;
+            let de_deg = compile_recur(it, table)?.into_f64()?;
+            let ra_deg = compile_recur(it, table)?.into_f64()?;
+            match (
+              ra_deg,
+              de_deg,
+              pm_ra_mas_per_yr,
+              pm_de_mas_per_yr,
+              epoch_diff_yr,
+            ) {
+              // Check if all F64 or at least one OptF64!!
+              (Node::F64(ra), Node::F64(de), Node::F64(pmra), Node::F64(pmde), Node::F64(dt)) => {
+                Ok(Node::Array2xF64(Box::new(move |row| {
+                  pm_propagate_usual_units(ra(row), de(row), pmra(row), pmde(row), dt(row))
+                })))
+              }
+              // If at least one input is nullable, make all of them nullable (not to have to
+              // deal with the 2^5 = 32 possibilities).
+              (ra_deg, de_deg, pm_ra_mas_per_yr, pm_de_mas_per_yr, epoch_diff_yr) => {
+                let ra_deg = ra_deg.into_opt()?;
+                let de_deg = de_deg.into_opt()?;
+                let pm_ra_mas_per_yr = pm_ra_mas_per_yr.into_opt()?;
+                let pm_de_mas_per_yr = pm_de_mas_per_yr.into_opt()?;
+                let epoch_diff_yr = epoch_diff_yr.into_opt()?;
+                match (
+                  ra_deg,
+                  de_deg,
+                  pm_ra_mas_per_yr,
+                  pm_de_mas_per_yr,
+                  epoch_diff_yr,
+                ) {
+                  (
+                    Node::OptF64(ra_deg),
+                    Node::OptF64(de_deg),
+                    Node::OptF64(pm_ra_mas_per_yr),
+                    Node::OptF64(pm_de_mas_per_yr),
+                    Node::OptF64(epoch_diff_yr),
+                  ) => Ok(Node::OptArray2xF64(Box::new(move |row| {
+                    match (
+                      ra_deg(row),
+                      de_deg(row),
+                      pm_ra_mas_per_yr(row),
+                      pm_de_mas_per_yr(row),
+                      epoch_diff_yr(row),
+                    ) {
+                      (Some(ra), Some(de), Some(pmra), Some(pmde), Some(dt)) => {
+                        Some(pm_propagate_usual_units(ra, de, pmra, pmde, dt))
+                      }
+                      _ => None,
+                    }
+                  }))),
+                  _ => unreachable!(),
+                }
+              }
+            }
+          }
+        },
         Token::VarFunc(vf) => {
           let n = vf.n_args;
           let mut v: Vec<Node<T::RowType>> = Vec::with_capacity(n as usize);
@@ -1440,103 +1802,124 @@ fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Re
             VarFunc::CMin => {
               // look at common type
               todo!()
-            },
+            }
             VarFunc::CMax => {
               // look at common type
               todo!()
-            },
+            }
             VarFunc::CAvg => {
               // look at common type
               todo!()
-            },
+            }
             VarFunc::Concat => {
-              v = v.drain(..)
+              v = v
+                .drain(..)
                 .map(|n| n.cast_as_string())
                 .collect::<Result<Vec<Node<T::RowType>>, String>>()?;
-              Ok(
-                Node::String(Box::new(
-                  move |row| v.iter().rev().fold(
-                    String::new(), 
-                    |mut acc, n| { //  Node::String ...
-                      match n {
-                        Node::String(sf) => acc.push_str(&sf(row)),
-                        Node::OptString(opt_sf) => acc.push_str(&opt_sf(row).unwrap_or_else(|| String::from("NULL"))),
-                        _ => unreachable!(), // because of the 'cast_as_string'
-                      };
-                      acc
-                    })
-                ))
-              )
-            },
+              Ok(Node::String(Box::new(move |row| {
+                v.iter().rev().fold(String::new(), |mut acc, n| {
+                  //  Node::String ...
+                  match n {
+                    Node::String(sf) => acc.push_str(&sf(row)),
+                    Node::OptString(opt_sf) => {
+                      acc.push_str(&opt_sf(row).unwrap_or_else(|| String::from("NULL")))
+                    }
+                    _ => unreachable!(), // because of the 'cast_as_string'
+                  };
+                  acc
+                })
+              })))
+            }
           }
-        },
+        }
         Token::UnaryLogicalOperator(op) => {
           let elem = compile_recur(it, table)?;
           match elem {
             Node::Bool(f) => Ok(Node::Bool(get_boxed_unary_logical_op(f, op.clone()))),
             Node::OptBool(f) => Ok(Node::OptBool(get_boxed_unary_logical_op_opt(f, op.clone()))),
-            _ => Err(String::from("Incompatible arg type. Expected: Bool or OptBool")),
+            _ => Err(String::from(
+              "Incompatible arg type. Expected: Bool or OptBool",
+            )),
           }
-        },
+        }
         Token::LogicalOperator(op) => {
           let right = compile_recur(it, table)?;
           let left = compile_recur(it, table)?;
           match (left, right) {
-            (Node::Bool(l), Node::Bool(r)) => Ok(Node::Bool(get_boxed_logical_op(l, r, op.clone()))),
-            (Node::OptBool(l), Node::Bool(r)) => Ok(Node::OptBool(get_boxed_logical_op_opt_left(l, r, op.clone()))),
-            (Node::Bool(l), Node::OptBool(r)) => Ok(Node::OptBool(get_boxed_logical_op_opt_right(l, r, op.clone()))),
-            (Node::OptBool(l), Node::OptBool(r)) => Ok(Node::OptBool(get_boxed_logical_op_opt_both(l, r, op.clone()))),
-            _ => Err(String::from("Incompatible arg types. Expected: 2x Bool or OptBool.")),
+            (Node::Bool(l), Node::Bool(r)) => {
+              Ok(Node::Bool(get_boxed_logical_op(l, r, op.clone())))
+            }
+            (Node::OptBool(l), Node::Bool(r)) => Ok(Node::OptBool(get_boxed_logical_op_opt_left(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::Bool(l), Node::OptBool(r)) => Ok(Node::OptBool(get_boxed_logical_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptBool(l), Node::OptBool(r)) => Ok(Node::OptBool(
+              get_boxed_logical_op_opt_both(l, r, op.clone()),
+            )),
+            _ => Err(String::from(
+              "Incompatible arg types. Expected: 2x Bool or OptBool.",
+            )),
           }
-        },
+        }
         Token::UnaryRelationalOperator(op) => {
           let elem = compile_recur(it, table)?;
           match op.clone() {
-            UnaryRelationalOperator::IsNull => {
-              match elem {
-                Node::OptBool(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
-                Node::OptChar(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
-                Node::OptU8(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
-                Node::OptU16(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
-                Node::OptU32(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
-                Node::OptU64(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
-                Node::OptI8(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
-                Node::OptI16(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
-                Node::OptI32(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
-                Node::OptI64(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
-                Node::OptF32(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
-                Node::OptF64(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
-                Node::OptString(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
-                _ => Err(format!("Incompatible arg types. Expected: Option. Actual: {:?}", elem.get_type())),
-              }
+            UnaryRelationalOperator::IsNull => match elem {
+              Node::OptBool(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
+              Node::OptChar(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
+              Node::OptU8(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
+              Node::OptU16(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
+              Node::OptU32(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
+              Node::OptU64(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
+              Node::OptI8(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
+              Node::OptI16(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
+              Node::OptI32(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
+              Node::OptI64(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
+              Node::OptF32(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
+              Node::OptF64(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
+              Node::OptString(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_none()))),
+              _ => Err(format!(
+                "Incompatible arg types. Expected: Option. Actual: {:?}",
+                elem.get_type()
+              )),
             },
-            UnaryRelationalOperator::IsNotNull => {
-              match elem {
-                Node::OptBool(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
-                Node::OptChar(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
-                Node::OptU8(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
-                Node::OptU16(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
-                Node::OptU32(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
-                Node::OptU64(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
-                Node::OptI8(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
-                Node::OptI16(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
-                Node::OptI32(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
-                Node::OptI64(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
-                Node::OptF32(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
-                Node::OptF64(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
-                Node::OptString(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
-                _ => Err(format!("Incompatible arg types. Expected: Option. Actual: {:?}", elem.get_type())),
-              }
+            UnaryRelationalOperator::IsNotNull => match elem {
+              Node::OptBool(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
+              Node::OptChar(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
+              Node::OptU8(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
+              Node::OptU16(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
+              Node::OptU32(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
+              Node::OptU64(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
+              Node::OptI8(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
+              Node::OptI16(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
+              Node::OptI32(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
+              Node::OptI64(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
+              Node::OptF32(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
+              Node::OptF64(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
+              Node::OptString(f) => Ok(Node::Bool(Box::new(move |row| f(row).is_some()))),
+              _ => Err(format!(
+                "Incompatible arg types. Expected: Option. Actual: {:?}",
+                elem.get_type()
+              )),
             },
-            UnaryRelationalOperator::Like(lop) => {
-              match elem {
-                Node::String(f) => Ok(Node::Bool(Box::new(move |row| lop.apply(&f(row))))),
-                Node::OptString(f) => Ok(Node::Bool(Box::new(move |row| f(row).map_or(false, |s| lop.apply(&s))))),
-                _ => Err(format!("Incompatible arg type. Expected: Bool or OptBool. Actual: {:?}", elem.get_type())),
-              }
+            UnaryRelationalOperator::Like(lop) => match elem {
+              Node::String(f) => Ok(Node::Bool(Box::new(move |row| lop.apply(&f(row))))),
+              Node::OptString(f) => Ok(Node::Bool(Box::new(move |row| {
+                f(row).map_or(false, |s| lop.apply(&s))
+              }))),
+              _ => Err(format!(
+                "Incompatible arg type. Expected: Bool or OptBool. Actual: {:?}",
+                elem.get_type()
+              )),
             },
           }
-        },
+        }
         Token::BitOperator(op) => {
           let right = compile_recur(it, table)?;
           let left = compile_recur(it, table)?;
@@ -1553,33 +1936,84 @@ fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Re
             (Node::I16(l), Node::I16(r)) => Ok(Node::I16(get_boxed_bit_op(l, r, op.clone()))),
             (Node::I32(l), Node::I32(r)) => Ok(Node::I32(get_boxed_bit_op(l, r, op.clone()))),
             (Node::I64(l), Node::I64(r)) => Ok(Node::I64(get_boxed_bit_op(l, r, op.clone()))),
-            (Node::U8(l), Node::OptU8(r)) => Ok(Node::OptU8(get_boxed_bit_op_opt_right(l, r, op.clone()))),
-            (Node::U16(l), Node::OptU16(r)) => Ok(Node::OptU16(get_boxed_bit_op_opt_right(l, r, op.clone()))),
-            (Node::U32(l), Node::OptU32(r)) => Ok(Node::OptU32(get_boxed_bit_op_opt_right(l, r, op.clone()))),
-            (Node::U64(l), Node::OptU64(r)) => Ok(Node::OptU64(get_boxed_bit_op_opt_right(l, r, op.clone()))),
-            (Node::I8(l), Node::OptI8(r)) => Ok(Node::OptI8(get_boxed_bit_op_opt_right(l, r, op.clone()))),
-            (Node::I16(l), Node::OptI16(r)) => Ok(Node::OptI16(get_boxed_bit_op_opt_right(l, r, op.clone()))),
-            (Node::I32(l), Node::OptI32(r)) => Ok(Node::OptI32(get_boxed_bit_op_opt_right(l, r, op.clone()))),
-            (Node::I64(l), Node::OptI64(r)) => Ok(Node::OptI64(get_boxed_bit_op_opt_right(l, r, op.clone()))),
-            (Node::OptU8(l), Node::U8(r)) => Ok(Node::OptU8(get_boxed_bit_op_opt_left(l, r, op.clone()))),
-            (Node::OptU16(l), Node::U16(r)) => Ok(Node::OptU16(get_boxed_bit_op_opt_left(l, r, op.clone()))),
-            (Node::OptU32(l), Node::U32(r)) => Ok(Node::OptU32(get_boxed_bit_op_opt_left(l, r, op.clone()))),
-            (Node::OptU64(l), Node::U64(r)) => Ok(Node::OptU64(get_boxed_bit_op_opt_left(l, r, op.clone()))),
-            (Node::OptI8(l), Node::I8(r)) => Ok(Node::OptI8(get_boxed_bit_op_opt_left(l, r, op.clone()))),
-            (Node::OptI16(l), Node::I16(r)) => Ok(Node::OptI16(get_boxed_bit_op_opt_left(l, r, op.clone()))),
-            (Node::OptI32(l), Node::I32(r)) => Ok(Node::OptI32(get_boxed_bit_op_opt_left(l, r, op.clone()))),
-            (Node::OptI64(l), Node::I64(r)) => Ok(Node::OptI64(get_boxed_bit_op_opt_left(l, r, op.clone()))),
-            (Node::OptU8(l), Node::OptU8(r)) => Ok(Node::OptU8(get_boxed_bit_op_opt_both(l, r, op.clone()))),
-            (Node::OptU16(l), Node::OptU16(r)) => Ok(Node::OptU16(get_boxed_bit_op_opt_both(l, r, op.clone()))),
-            (Node::OptU32(l), Node::OptU32(r)) => Ok(Node::OptU32(get_boxed_bit_op_opt_both(l, r, op.clone()))),
-            (Node::OptU64(l), Node::OptU64(r)) => Ok(Node::OptU64(get_boxed_bit_op_opt_both(l, r, op.clone()))),
-            (Node::OptI8(l), Node::OptI8(r)) => Ok(Node::OptI8(get_boxed_bit_op_opt_both(l, r, op.clone()))),
-            (Node::OptI16(l), Node::OptI16(r)) => Ok(Node::OptI16(get_boxed_bit_op_opt_both(l, r, op.clone()))),
-            (Node::OptI32(l), Node::OptI32(r)) => Ok(Node::OptI32(get_boxed_bit_op_opt_both(l, r, op.clone()))),
-            (Node::OptI64(l), Node::OptI64(r)) => Ok(Node::OptI64(get_boxed_bit_op_opt_both(l, r, op.clone()))),
-            _ => Err(format!("Incompatible arg type: {:?} and {:?}", left_type, right_type)),
+            (Node::U8(l), Node::OptU8(r)) => {
+              Ok(Node::OptU8(get_boxed_bit_op_opt_right(l, r, op.clone())))
+            }
+            (Node::U16(l), Node::OptU16(r)) => {
+              Ok(Node::OptU16(get_boxed_bit_op_opt_right(l, r, op.clone())))
+            }
+            (Node::U32(l), Node::OptU32(r)) => {
+              Ok(Node::OptU32(get_boxed_bit_op_opt_right(l, r, op.clone())))
+            }
+            (Node::U64(l), Node::OptU64(r)) => {
+              Ok(Node::OptU64(get_boxed_bit_op_opt_right(l, r, op.clone())))
+            }
+            (Node::I8(l), Node::OptI8(r)) => {
+              Ok(Node::OptI8(get_boxed_bit_op_opt_right(l, r, op.clone())))
+            }
+            (Node::I16(l), Node::OptI16(r)) => {
+              Ok(Node::OptI16(get_boxed_bit_op_opt_right(l, r, op.clone())))
+            }
+            (Node::I32(l), Node::OptI32(r)) => {
+              Ok(Node::OptI32(get_boxed_bit_op_opt_right(l, r, op.clone())))
+            }
+            (Node::I64(l), Node::OptI64(r)) => {
+              Ok(Node::OptI64(get_boxed_bit_op_opt_right(l, r, op.clone())))
+            }
+            (Node::OptU8(l), Node::U8(r)) => {
+              Ok(Node::OptU8(get_boxed_bit_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptU16(l), Node::U16(r)) => {
+              Ok(Node::OptU16(get_boxed_bit_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptU32(l), Node::U32(r)) => {
+              Ok(Node::OptU32(get_boxed_bit_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptU64(l), Node::U64(r)) => {
+              Ok(Node::OptU64(get_boxed_bit_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptI8(l), Node::I8(r)) => {
+              Ok(Node::OptI8(get_boxed_bit_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptI16(l), Node::I16(r)) => {
+              Ok(Node::OptI16(get_boxed_bit_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptI32(l), Node::I32(r)) => {
+              Ok(Node::OptI32(get_boxed_bit_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptI64(l), Node::I64(r)) => {
+              Ok(Node::OptI64(get_boxed_bit_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptU8(l), Node::OptU8(r)) => {
+              Ok(Node::OptU8(get_boxed_bit_op_opt_both(l, r, op.clone())))
+            }
+            (Node::OptU16(l), Node::OptU16(r)) => {
+              Ok(Node::OptU16(get_boxed_bit_op_opt_both(l, r, op.clone())))
+            }
+            (Node::OptU32(l), Node::OptU32(r)) => {
+              Ok(Node::OptU32(get_boxed_bit_op_opt_both(l, r, op.clone())))
+            }
+            (Node::OptU64(l), Node::OptU64(r)) => {
+              Ok(Node::OptU64(get_boxed_bit_op_opt_both(l, r, op.clone())))
+            }
+            (Node::OptI8(l), Node::OptI8(r)) => {
+              Ok(Node::OptI8(get_boxed_bit_op_opt_both(l, r, op.clone())))
+            }
+            (Node::OptI16(l), Node::OptI16(r)) => {
+              Ok(Node::OptI16(get_boxed_bit_op_opt_both(l, r, op.clone())))
+            }
+            (Node::OptI32(l), Node::OptI32(r)) => {
+              Ok(Node::OptI32(get_boxed_bit_op_opt_both(l, r, op.clone())))
+            }
+            (Node::OptI64(l), Node::OptI64(r)) => {
+              Ok(Node::OptI64(get_boxed_bit_op_opt_both(l, r, op.clone())))
+            }
+            _ => Err(format!(
+              "Incompatible arg type: {:?} and {:?}",
+              left_type, right_type
+            )),
           }
-        },
+        }
         Token::RelationalOperator(op) => {
           let right = compile_recur(it, table)?;
           let left = compile_recur(it, table)?;
@@ -1588,87 +2022,285 @@ fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Re
           // - save types to print in case of error
           let (left_type, right_type) = (left.get_type(), right.get_type());
           match (left, right) {
-            (Node::Bool(l), Node::Bool(r)) => Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone()))),
-            (Node::Char(l), Node::Char(r)) => Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone()))),
+            (Node::Bool(l), Node::Bool(r)) => {
+              Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone())))
+            }
+            (Node::Char(l), Node::Char(r)) => {
+              Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone())))
+            }
             (Node::U8(l), Node::U8(r)) => Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone()))),
-            (Node::U16(l), Node::U16(r)) => Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone()))),
-            (Node::U32(l), Node::U32(r)) => Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone()))),
-            (Node::U64(l), Node::U64(r)) => Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone()))),
+            (Node::U16(l), Node::U16(r)) => {
+              Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone())))
+            }
+            (Node::U32(l), Node::U32(r)) => {
+              Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone())))
+            }
+            (Node::U64(l), Node::U64(r)) => {
+              Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone())))
+            }
             (Node::I8(l), Node::I8(r)) => Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone()))),
-            (Node::I16(l), Node::I16(r)) => Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone()))),
-            (Node::I32(l), Node::I32(r)) => Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone()))),
-            (Node::I64(l), Node::I64(r)) => Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone()))),
-            (Node::F32(l), Node::F32(r)) => Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone()))),
-            (Node::F64(l), Node::F64(r)) => Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone()))),
-            (Node::String(l), Node::String(r)) => Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone()))),
-            (Node::Bool(l), Node::OptBool(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(l, r, op.clone()))),
-            (Node::Char(l), Node::OptChar(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(l, r, op.clone()))),
-            (Node::U8(l), Node::OptU8(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(l, r, op.clone()))),
-            (Node::U16(l), Node::OptU16(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(l, r, op.clone()))),
-            (Node::U32(l), Node::OptU32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(l, r, op.clone()))),
-            (Node::U64(l), Node::OptU64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(l, r, op.clone()))),
-            (Node::I8(l), Node::OptI8(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(l, r, op.clone()))),
-            (Node::I16(l), Node::OptI16(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(l, r, op.clone()))),
-            (Node::I32(l), Node::OptI32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(l, r, op.clone()))),
-            (Node::I64(l), Node::OptI64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(l, r, op.clone()))),
-            (Node::F32(l), Node::OptF32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(l, r, op.clone()))),
-            (Node::F64(l), Node::OptF64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(l, r, op.clone()))),
-            (Node::String(l), Node::OptString(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(l, r, op.clone()))),
-            (Node::OptBool(l), Node::Bool(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(l, r, op.clone()))),
-            (Node::OptChar(l), Node::Char(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(l, r, op.clone()))),
-            (Node::OptU8(l), Node::U8(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(l, r, op.clone()))),
-            (Node::OptU16(l), Node::U16(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(l, r, op.clone()))),
-            (Node::OptU32(l), Node::U32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(l, r, op.clone()))),
-            (Node::OptU64(l), Node::U64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(l, r, op.clone()))),
-            (Node::OptI8(l), Node::I8(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(l, r, op.clone()))),
-            (Node::OptI16(l), Node::I16(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(l, r, op.clone()))),
-            (Node::OptI32(l), Node::I32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(l, r, op.clone()))),
-            (Node::OptI64(l), Node::I64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(l, r, op.clone()))),
-            (Node::OptF32(l), Node::F32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(l, r, op.clone()))),
-            (Node::OptF64(l), Node::F64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(l, r, op.clone()))),
-            (Node::OptString(l), Node::String(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(l, r, op.clone()))),
-            (Node::OptBool(l), Node::OptBool(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(l, r, op.clone()))),
-            (Node::OptChar(l), Node::OptChar(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(l, r, op.clone()))),
-            (Node::OptU8(l), Node::OptU8(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(l, r, op.clone()))),
-            (Node::OptU16(l), Node::OptU16(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(l, r, op.clone()))),
-            (Node::OptU32(l), Node::OptU32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(l, r, op.clone()))),
-            (Node::OptU64(l), Node::OptU64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(l, r, op.clone()))),
-            (Node::OptI8(l), Node::OptI8(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(l, r, op.clone()))),
-            (Node::OptI16(l), Node::OptI16(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(l, r, op.clone()))),
-            (Node::OptI32(l), Node::OptI32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(l, r, op.clone()))),
-            (Node::OptI64(l), Node::OptI64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(l, r, op.clone()))),
-            (Node::OptF32(l), Node::OptF32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(l, r, op.clone()))),
-            (Node::OptF64(l), Node::OptF64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(l, r, op.clone()))),
-            (Node::OptString(l), Node::OptString(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(l, r, op.clone()))),
-            _ => Err(format!("Incompatible arg type: {:?} and {:?}", left_type, right_type)),
+            (Node::I16(l), Node::I16(r)) => {
+              Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone())))
+            }
+            (Node::I32(l), Node::I32(r)) => {
+              Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone())))
+            }
+            (Node::I64(l), Node::I64(r)) => {
+              Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone())))
+            }
+            (Node::F32(l), Node::F32(r)) => {
+              Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone())))
+            }
+            (Node::F64(l), Node::F64(r)) => {
+              Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone())))
+            }
+            (Node::String(l), Node::String(r)) => {
+              Ok(Node::Bool(get_boxed_relational_op(l, r, op.clone())))
+            }
+            (Node::Bool(l), Node::OptBool(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::Char(l), Node::OptChar(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::U8(l), Node::OptU8(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::U16(l), Node::OptU16(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::U32(l), Node::OptU32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::U64(l), Node::OptU64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::I8(l), Node::OptI8(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::I16(l), Node::OptI16(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::I32(l), Node::OptI32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::I64(l), Node::OptI64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::F32(l), Node::OptF32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::F64(l), Node::OptF64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::String(l), Node::OptString(r)) => Ok(Node::Bool(
+              get_boxed_relational_op_opt_right(l, r, op.clone()),
+            )),
+            (Node::OptBool(l), Node::Bool(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptChar(l), Node::Char(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptU8(l), Node::U8(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptU16(l), Node::U16(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptU32(l), Node::U32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptU64(l), Node::U64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptI8(l), Node::I8(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptI16(l), Node::I16(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptI32(l), Node::I32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptI64(l), Node::I64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptF32(l), Node::F32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptF64(l), Node::F64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_left(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptString(l), Node::String(r)) => Ok(Node::Bool(
+              get_boxed_relational_op_opt_left(l, r, op.clone()),
+            )),
+            (Node::OptBool(l), Node::OptBool(r)) => Ok(Node::Bool(
+              get_boxed_relational_op_opt_both(l, r, op.clone()),
+            )),
+            (Node::OptChar(l), Node::OptChar(r)) => Ok(Node::Bool(
+              get_boxed_relational_op_opt_both(l, r, op.clone()),
+            )),
+            (Node::OptU8(l), Node::OptU8(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptU16(l), Node::OptU16(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptU32(l), Node::OptU32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptU64(l), Node::OptU64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptI8(l), Node::OptI8(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptI16(l), Node::OptI16(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptI32(l), Node::OptI32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptI64(l), Node::OptI64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptF32(l), Node::OptF32(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptF64(l), Node::OptF64(r)) => Ok(Node::Bool(get_boxed_relational_op_opt_both(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptString(l), Node::OptString(r)) => Ok(Node::Bool(
+              get_boxed_relational_op_opt_both(l, r, op.clone()),
+            )),
+            _ => Err(format!(
+              "Incompatible arg type: {:?} and {:?}",
+              left_type, right_type
+            )),
           }
-        },
+        }
         Token::UnaryArithmeticOperator(op) => {
           let elem = compile_recur(it, table)?;
           match elem {
-            Node::U8(f) => Ok(Node::I16(get_boxed_unary_arithm_op(move |row| f(row) as i16, op.clone()))),
-            Node::U16(f) => Ok(Node::I32(get_boxed_unary_arithm_op(move |row| f(row) as i32, op.clone()))),
-            Node::U32(f) => Ok(Node::I64(get_boxed_unary_arithm_op(move |row| f(row) as i64, op.clone()))),
-            Node::U64(f) => Ok(Node::I64(get_boxed_unary_arithm_op(move |row| f(row) as i64, op.clone()))),
+            Node::U8(f) => Ok(Node::I16(get_boxed_unary_arithm_op(
+              move |row| f(row) as i16,
+              op.clone(),
+            ))),
+            Node::U16(f) => Ok(Node::I32(get_boxed_unary_arithm_op(
+              move |row| f(row) as i32,
+              op.clone(),
+            ))),
+            Node::U32(f) => Ok(Node::I64(get_boxed_unary_arithm_op(
+              move |row| f(row) as i64,
+              op.clone(),
+            ))),
+            Node::U64(f) => Ok(Node::I64(get_boxed_unary_arithm_op(
+              move |row| f(row) as i64,
+              op.clone(),
+            ))),
             Node::I8(f) => Ok(Node::I8(get_boxed_unary_arithm_op(f, op.clone()))),
             Node::I16(f) => Ok(Node::I16(get_boxed_unary_arithm_op(f, op.clone()))),
             Node::I32(f) => Ok(Node::I32(get_boxed_unary_arithm_op(f, op.clone()))),
             Node::I64(f) => Ok(Node::I64(get_boxed_unary_arithm_op(f, op.clone()))),
             Node::F32(f) => Ok(Node::F32(get_boxed_unary_arithm_op(f, op.clone()))),
             Node::F64(f) => Ok(Node::F64(get_boxed_unary_arithm_op(f, op.clone()))),
-            Node::OptU8(f) => Ok(Node::OptI16(get_boxed_unary_arithm_op_opt(move |row| f(row).map(|r| r as i16), op.clone()))),
-            Node::OptU16(f) => Ok(Node::OptI32(get_boxed_unary_arithm_op_opt(move |row| f(row).map(|r| r as i32), op.clone()))),
-            Node::OptU32(f) => Ok(Node::OptI64(get_boxed_unary_arithm_op_opt(move |row| f(row).map(|r| r as i64), op.clone()))),
-            Node::OptU64(f) => Ok(Node::OptI64(get_boxed_unary_arithm_op_opt(move |row| f(row).map(|r| r as i64), op.clone()))),
+            Node::OptU8(f) => Ok(Node::OptI16(get_boxed_unary_arithm_op_opt(
+              move |row| f(row).map(|r| r as i16),
+              op.clone(),
+            ))),
+            Node::OptU16(f) => Ok(Node::OptI32(get_boxed_unary_arithm_op_opt(
+              move |row| f(row).map(|r| r as i32),
+              op.clone(),
+            ))),
+            Node::OptU32(f) => Ok(Node::OptI64(get_boxed_unary_arithm_op_opt(
+              move |row| f(row).map(|r| r as i64),
+              op.clone(),
+            ))),
+            Node::OptU64(f) => Ok(Node::OptI64(get_boxed_unary_arithm_op_opt(
+              move |row| f(row).map(|r| r as i64),
+              op.clone(),
+            ))),
             Node::OptI8(f) => Ok(Node::OptI8(get_boxed_unary_arithm_op_opt(f, op.clone()))),
             Node::OptI16(f) => Ok(Node::OptI16(get_boxed_unary_arithm_op_opt(f, op.clone()))),
             Node::OptI32(f) => Ok(Node::OptI32(get_boxed_unary_arithm_op_opt(f, op.clone()))),
             Node::OptI64(f) => Ok(Node::OptI64(get_boxed_unary_arithm_op_opt(f, op.clone()))),
             Node::OptF32(f) => Ok(Node::OptF32(get_boxed_unary_arithm_op_opt(f, op.clone()))),
             Node::OptF64(f) => Ok(Node::OptF64(get_boxed_unary_arithm_op_opt(f, op.clone()))),
-            _ => Err(format!("No unary arithmetic operator for type {:?}", elem.get_type())),
+            _ => Err(format!(
+              "No unary arithmetic operator for type {:?}",
+              elem.get_type()
+            )),
           }
-        },
+        }
         Token::ArithmeticOperator(op) => {
           let right = compile_recur(it, table)?;
           let left = compile_recur(it, table)?;
@@ -1685,40 +2317,119 @@ fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Re
             (Node::I64(l), Node::I64(r)) => Ok(Node::I64(get_boxed_arithm_op(l, r, op.clone()))),
             (Node::F32(l), Node::F32(r)) => Ok(Node::F32(get_boxed_arithm_op(l, r, op.clone()))),
             (Node::F64(l), Node::F64(r)) => Ok(Node::F64(get_boxed_arithm_op(l, r, op.clone()))),
-            (Node::U8(l), Node::OptU8(r)) => Ok(Node::OptU8(get_boxed_arithm_op_opt_right(l, r, op.clone()))),
-            (Node::U16(l), Node::OptU16(r)) => Ok(Node::OptU16(get_boxed_arithm_op_opt_right(l, r, op.clone()))),
-            (Node::U32(l), Node::OptU32(r)) => Ok(Node::OptU32(get_boxed_arithm_op_opt_right(l, r, op.clone()))),
-            (Node::U64(l), Node::OptU64(r)) => Ok(Node::OptU64(get_boxed_arithm_op_opt_right(l, r, op.clone()))),
-            (Node::I8(l), Node::OptI8(r)) => Ok(Node::OptI8(get_boxed_arithm_op_opt_right(l, r, op.clone()))),
-            (Node::I16(l), Node::OptI16(r)) => Ok(Node::OptI16(get_boxed_arithm_op_opt_right(l, r, op.clone()))),
-            (Node::I32(l), Node::OptI32(r)) => Ok(Node::OptI32(get_boxed_arithm_op_opt_right(l, r, op.clone()))),
-            (Node::I64(l), Node::OptI64(r)) => Ok(Node::OptI64(get_boxed_arithm_op_opt_right(l, r, op.clone()))),
-            (Node::F32(l), Node::OptF32(r)) => Ok(Node::OptF32(get_boxed_arithm_op_opt_right(l, r, op.clone()))),
-            (Node::F64(l), Node::OptF64(r)) => Ok(Node::OptF64(get_boxed_arithm_op_opt_right(l, r, op.clone()))),
-            (Node::OptU8(l), Node::U8(r)) => Ok(Node::OptU8(get_boxed_arithm_op_opt_left(l, r, op.clone()))),
-            (Node::OptU16(l), Node::U16(r)) => Ok(Node::OptU16(get_boxed_arithm_op_opt_left(l, r, op.clone()))),
-            (Node::OptU32(l), Node::U32(r)) => Ok(Node::OptU32(get_boxed_arithm_op_opt_left(l, r, op.clone()))),
-            (Node::OptU64(l), Node::U64(r)) => Ok(Node::OptU64(get_boxed_arithm_op_opt_left(l, r, op.clone()))),
-            (Node::OptI8(l), Node::I8(r)) => Ok(Node::OptI8(get_boxed_arithm_op_opt_left(l, r, op.clone()))),
-            (Node::OptI16(l), Node::I16(r)) => Ok(Node::OptI16(get_boxed_arithm_op_opt_left(l, r, op.clone()))),
-            (Node::OptI32(l), Node::I32(r)) => Ok(Node::OptI32(get_boxed_arithm_op_opt_left(l, r, op.clone()))),
-            (Node::OptI64(l), Node::I64(r)) => Ok(Node::OptI64(get_boxed_arithm_op_opt_left(l, r, op.clone()))),
-            (Node::OptF32(l), Node::F32(r)) => Ok(Node::OptF32(get_boxed_arithm_op_opt_left(l, r, op.clone()))),
-            (Node::OptF64(l), Node::F64(r)) => Ok(Node::OptF64(get_boxed_arithm_op_opt_left(l, r, op.clone()))),
-            (Node::OptU8(l), Node::OptU8(r)) => Ok(Node::OptU8(get_boxed_arithm_op_opt_both(l, r, op.clone()))),
-            (Node::OptU16(l), Node::OptU16(r)) => Ok(Node::OptU16(get_boxed_arithm_op_opt_both(l, r, op.clone()))),
-            (Node::OptU32(l), Node::OptU32(r)) => Ok(Node::OptU32(get_boxed_arithm_op_opt_both(l, r, op.clone()))),
-            (Node::OptU64(l), Node::OptU64(r)) => Ok(Node::OptU64(get_boxed_arithm_op_opt_both(l, r, op.clone()))),
-            (Node::OptI8(l), Node::OptI8(r)) => Ok(Node::OptI8(get_boxed_arithm_op_opt_both(l, r, op.clone()))),
-            (Node::OptI16(l), Node::OptI16(r)) => Ok(Node::OptI16(get_boxed_arithm_op_opt_both(l, r, op.clone()))),
-            (Node::OptI32(l), Node::OptI32(r)) => Ok(Node::OptI32(get_boxed_arithm_op_opt_both(l, r, op.clone()))),
-            (Node::OptI64(l), Node::OptI64(r)) => Ok(Node::OptI64(get_boxed_arithm_op_opt_both(l, r, op.clone()))),
-            (Node::OptF32(l), Node::OptF32(r)) => Ok(Node::OptF32(get_boxed_arithm_op_opt_both(l, r, op.clone()))),
-            (Node::OptF64(l), Node::OptF64(r)) => Ok(Node::OptF64(get_boxed_arithm_op_opt_both(l, r, op.clone()))),
-            _ => Err(format!("Incompatible arg type: {:?} and {:?}", left_type, right_type)),
+            (Node::U8(l), Node::OptU8(r)) => {
+              Ok(Node::OptU8(get_boxed_arithm_op_opt_right(l, r, op.clone())))
+            }
+            (Node::U16(l), Node::OptU16(r)) => Ok(Node::OptU16(get_boxed_arithm_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::U32(l), Node::OptU32(r)) => Ok(Node::OptU32(get_boxed_arithm_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::U64(l), Node::OptU64(r)) => Ok(Node::OptU64(get_boxed_arithm_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::I8(l), Node::OptI8(r)) => {
+              Ok(Node::OptI8(get_boxed_arithm_op_opt_right(l, r, op.clone())))
+            }
+            (Node::I16(l), Node::OptI16(r)) => Ok(Node::OptI16(get_boxed_arithm_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::I32(l), Node::OptI32(r)) => Ok(Node::OptI32(get_boxed_arithm_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::I64(l), Node::OptI64(r)) => Ok(Node::OptI64(get_boxed_arithm_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::F32(l), Node::OptF32(r)) => Ok(Node::OptF32(get_boxed_arithm_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::F64(l), Node::OptF64(r)) => Ok(Node::OptF64(get_boxed_arithm_op_opt_right(
+              l,
+              r,
+              op.clone(),
+            ))),
+            (Node::OptU8(l), Node::U8(r)) => {
+              Ok(Node::OptU8(get_boxed_arithm_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptU16(l), Node::U16(r)) => {
+              Ok(Node::OptU16(get_boxed_arithm_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptU32(l), Node::U32(r)) => {
+              Ok(Node::OptU32(get_boxed_arithm_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptU64(l), Node::U64(r)) => {
+              Ok(Node::OptU64(get_boxed_arithm_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptI8(l), Node::I8(r)) => {
+              Ok(Node::OptI8(get_boxed_arithm_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptI16(l), Node::I16(r)) => {
+              Ok(Node::OptI16(get_boxed_arithm_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptI32(l), Node::I32(r)) => {
+              Ok(Node::OptI32(get_boxed_arithm_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptI64(l), Node::I64(r)) => {
+              Ok(Node::OptI64(get_boxed_arithm_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptF32(l), Node::F32(r)) => {
+              Ok(Node::OptF32(get_boxed_arithm_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptF64(l), Node::F64(r)) => {
+              Ok(Node::OptF64(get_boxed_arithm_op_opt_left(l, r, op.clone())))
+            }
+            (Node::OptU8(l), Node::OptU8(r)) => {
+              Ok(Node::OptU8(get_boxed_arithm_op_opt_both(l, r, op.clone())))
+            }
+            (Node::OptU16(l), Node::OptU16(r)) => {
+              Ok(Node::OptU16(get_boxed_arithm_op_opt_both(l, r, op.clone())))
+            }
+            (Node::OptU32(l), Node::OptU32(r)) => {
+              Ok(Node::OptU32(get_boxed_arithm_op_opt_both(l, r, op.clone())))
+            }
+            (Node::OptU64(l), Node::OptU64(r)) => {
+              Ok(Node::OptU64(get_boxed_arithm_op_opt_both(l, r, op.clone())))
+            }
+            (Node::OptI8(l), Node::OptI8(r)) => {
+              Ok(Node::OptI8(get_boxed_arithm_op_opt_both(l, r, op.clone())))
+            }
+            (Node::OptI16(l), Node::OptI16(r)) => {
+              Ok(Node::OptI16(get_boxed_arithm_op_opt_both(l, r, op.clone())))
+            }
+            (Node::OptI32(l), Node::OptI32(r)) => {
+              Ok(Node::OptI32(get_boxed_arithm_op_opt_both(l, r, op.clone())))
+            }
+            (Node::OptI64(l), Node::OptI64(r)) => {
+              Ok(Node::OptI64(get_boxed_arithm_op_opt_both(l, r, op.clone())))
+            }
+            (Node::OptF32(l), Node::OptF32(r)) => {
+              Ok(Node::OptF32(get_boxed_arithm_op_opt_both(l, r, op.clone())))
+            }
+            (Node::OptF64(l), Node::OptF64(r)) => {
+              Ok(Node::OptF64(get_boxed_arithm_op_opt_both(l, r, op.clone())))
+            }
+            _ => Err(format!(
+              "Incompatible arg type: {:?} and {:?}",
+              left_type, right_type
+            )),
           }
-        },
-        Token::Branch(b)  => {
+        }
+        Token::Branch(b) => {
           // Compile both branches
           let bfals = compile(b.bfals.clone(), table)?;
           let btrue = compile(b.btrue.clone(), table)?;
@@ -1737,40 +2448,157 @@ fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Re
           // - save branches types to print the error (for debug purpose)
           let (left_type, right_type) = (btrue.get_type(), bfals.get_type());
           match elem {
-            Node::Bool(f) =>
-              match (btrue, bfals) {
-                (Node::Bool(l), Node::Bool(r)) => Ok(Node::Bool(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::Char(l), Node::Char(r)) => Ok(Node::Char(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::U8(l), Node::U8(r)) => Ok(Node::U8(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::U16(l), Node::U16(r)) => Ok(Node::U16(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::U32(l), Node::U32(r)) => Ok(Node::U32(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::U64(l), Node::U64(r)) => Ok(Node::U64(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::I8(l), Node::I8(r)) => Ok(Node::I8(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::I16(l), Node::I16(r)) => Ok(Node::I16(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::I32(l), Node::I32(r)) => Ok(Node::I32(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::I64(l), Node::I64(r)) => Ok(Node::I64(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::F32(l), Node::F32(r)) => Ok(Node::F32(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::F64(l), Node::F64(r)) => Ok(Node::F64(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::String(l), Node::String(r)) => Ok(Node::String(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::OptBool(l), Node::OptBool(r)) => Ok(Node::OptBool(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::OptChar(l), Node::OptChar(r)) => Ok(Node::OptChar(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::OptU8(l), Node::OptU8(r)) => Ok(Node::OptU8(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::OptU16(l), Node::OptU16(r)) => Ok(Node::OptU16(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::OptU32(l), Node::OptU32(r)) => Ok(Node::OptU32(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::OptU64(l), Node::OptU64(r)) => Ok(Node::OptU64(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::OptI8(l), Node::OptI8(r)) => Ok(Node::OptI8(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::OptI16(l), Node::OptI16(r)) => Ok(Node::OptI16(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::OptI32(l), Node::OptI32(r)) => Ok(Node::OptI32(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::OptI64(l), Node::OptI64(r)) => Ok(Node::OptI64(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::OptF32(l), Node::OptF32(r)) => Ok(Node::OptF32(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::OptF64(l), Node::OptF64(r)) => Ok(Node::OptF64(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                (Node::OptString(l), Node::OptString(r)) => Ok(Node::OptString(Box::new(move |row| if f(row) { l(row) } else { r(row) }))),
-                // compatibility already tested before, but we let this in case we forget a case
-                _ => Err(format!("Incompatible arg type: {:?} and {:?}", left_type, right_type)),
-              },
-            _ => Err(format!("Incompatible arg type. Expected: bool. Actual: {:?}.", elem_type)),
+            Node::Bool(f) => match (btrue, bfals) {
+              (Node::Bool(l), Node::Bool(r)) => {
+                Ok(Node::Bool(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::Char(l), Node::Char(r)) => {
+                Ok(Node::Char(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::U8(l), Node::U8(r)) => {
+                Ok(Node::U8(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::U16(l), Node::U16(r)) => {
+                Ok(Node::U16(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::U32(l), Node::U32(r)) => {
+                Ok(Node::U32(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::U64(l), Node::U64(r)) => {
+                Ok(Node::U64(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::I8(l), Node::I8(r)) => {
+                Ok(Node::I8(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::I16(l), Node::I16(r)) => {
+                Ok(Node::I16(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::I32(l), Node::I32(r)) => {
+                Ok(Node::I32(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::I64(l), Node::I64(r)) => {
+                Ok(Node::I64(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::F32(l), Node::F32(r)) => {
+                Ok(Node::F32(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::F64(l), Node::F64(r)) => {
+                Ok(Node::F64(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::String(l), Node::String(r)) => {
+                Ok(Node::String(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::OptBool(l), Node::OptBool(r)) => Ok(Node::OptBool(Box::new(move |row| {
+                if f(row) {
+                  l(row)
+                } else {
+                  r(row)
+                }
+              }))),
+              (Node::OptChar(l), Node::OptChar(r)) => Ok(Node::OptChar(Box::new(move |row| {
+                if f(row) {
+                  l(row)
+                } else {
+                  r(row)
+                }
+              }))),
+              (Node::OptU8(l), Node::OptU8(r)) => {
+                Ok(Node::OptU8(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::OptU16(l), Node::OptU16(r)) => {
+                Ok(Node::OptU16(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::OptU32(l), Node::OptU32(r)) => {
+                Ok(Node::OptU32(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::OptU64(l), Node::OptU64(r)) => {
+                Ok(Node::OptU64(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::OptI8(l), Node::OptI8(r)) => {
+                Ok(Node::OptI8(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::OptI16(l), Node::OptI16(r)) => {
+                Ok(Node::OptI16(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::OptI32(l), Node::OptI32(r)) => {
+                Ok(Node::OptI32(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::OptI64(l), Node::OptI64(r)) => {
+                Ok(Node::OptI64(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::OptF32(l), Node::OptF32(r)) => {
+                Ok(Node::OptF32(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::OptF64(l), Node::OptF64(r)) => {
+                Ok(Node::OptF64(Box::new(
+                  move |row| if f(row) { l(row) } else { r(row) },
+                )))
+              }
+              (Node::OptString(l), Node::OptString(r)) => {
+                Ok(Node::OptString(Box::new(move |row| {
+                  if f(row) {
+                    l(row)
+                  } else {
+                    r(row)
+                  }
+                })))
+              }
+              // compatibility already tested before, but we let this in case we forget a case
+              _ => Err(format!(
+                "Incompatible arg type: {:?} and {:?}",
+                left_type, right_type
+              )),
+            },
+            _ => Err(format!(
+              "Incompatible arg type. Expected: bool. Actual: {:?}.",
+              elem_type
+            )),
           }
-        },
+        }
         _ => Err(String::from("Unsupported tokens!")),
       }
     }
@@ -1779,7 +2607,10 @@ fn compile_recur<T: Table>(it: &mut Peekable<Rev<Iter<Token>>>, table: &T) -> Re
 
 /// Basically sets the two input node to the same node type (except that one may be
 /// of type Option while the other is not).
-fn to_compatible_type<C: 'static + Row>(left: Node<C>, right: Node<C>) -> Result<(Node<C>, Node<C>), String> {
+fn to_compatible_type<C: 'static + Row>(
+  left: Node<C>,
+  right: Node<C>,
+) -> Result<(Node<C>, Node<C>), String> {
   match (&left, &right) {
     // Stronger types
     (Node::F64(_), _) => Ok((left, right.into_f64()?)),
@@ -1809,7 +2640,7 @@ fn to_compatible_type<C: 'static + Row>(left: Node<C>, right: Node<C>) -> Result
     (Node::OptU64(_), Node::U16(_)) => Ok((left, right.into_u64()?)),
     (Node::OptU64(_), Node::U8(_)) => Ok((left, right.into_u64()?)),
     (Node::OptU64(_), Node::OptU64(_)) => Ok((left, right)),
-    (Node::OptU64(_), Node::OptU32(_))=> Ok((left, right.into_u64()?)),
+    (Node::OptU64(_), Node::OptU32(_)) => Ok((left, right.into_u64()?)),
     (Node::OptU64(_), Node::OptU16(_)) => Ok((left, right.into_u64()?)),
     (Node::OptU64(_), Node::OptU8(_)) => Ok((left, right.into_u64()?)),
     // - u32
@@ -1822,7 +2653,7 @@ fn to_compatible_type<C: 'static + Row>(left: Node<C>, right: Node<C>) -> Result
     (Node::OptU32(_), Node::U32(_)) => Ok((left, right.into_u32()?)),
     (Node::OptU32(_), Node::U16(_)) => Ok((left, right.into_u32()?)),
     (Node::OptU32(_), Node::U8(_)) => Ok((left, right.into_u32()?)),
-    (Node::OptU32(_), Node::OptU32(_))=> Ok((left, right)),
+    (Node::OptU32(_), Node::OptU32(_)) => Ok((left, right)),
     (Node::OptU32(_), Node::OptU16(_)) => Ok((left, right.into_u32()?)),
     (Node::OptU32(_), Node::OptU8(_)) => Ok((left, right.into_u32()?)),
     // - u16
@@ -1889,6 +2720,10 @@ fn to_compatible_type<C: 'static + Row>(left: Node<C>, right: Node<C>) -> Result
     (Node::String(_), Node::OptString(_)) => Ok((left, right)),
     (Node::OptString(_), Node::String(_)) => Ok((left, right)),
     (Node::OptString(_), Node::OptString(_)) => Ok((left, right)),
-    _ => Err(format!("Incompatible types. Left: {:?}. Right: {:?}", left.get_type(), right.get_type()))
+    _ => Err(format!(
+      "Incompatible types. Left: {:?}. Right: {:?}",
+      left.get_type(),
+      right.get_type()
+    )),
   }
 }
