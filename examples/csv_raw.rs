@@ -29,16 +29,19 @@ struct CsvFile {
 
 impl Table for CsvFile {
   type RowType = DummyRow;
-  fn col_index(&self, col_name: &str) -> usize {
+  fn col_index(&self, col_name: &str) -> Result<u16, String> {
     for (i, h) in self.header.iter().enumerate() {
       if col_name == h {
-        return i;
+        return Ok(i as u16);
       }
     }
-    panic!("Colname {} not found in {:?}", col_name, self.header);
+    Err(format!(
+      "Colname {} not found in {:?}",
+      col_name, self.header
+    ))
   }
-  fn datatype(&self, _col_index: u16) -> FieldType {
-    FieldType::Opt(Box::new(FieldType::String))
+  fn datatype(&self, _col_index: u16) -> Result<FieldType, String> {
+    Ok(FieldType::Opt(Box::new(FieldType::String)))
   }
 }
 

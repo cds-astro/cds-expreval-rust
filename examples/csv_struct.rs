@@ -1,19 +1,19 @@
 //! Load a CSV of well known type into a vec of struct using serde
 //! and then apply expression on each line.
 
-use std::{fs, io};
 use std::error::Error;
 use std::vec::Vec;
+use std::{fs, io};
 
-use structopt::StructOpt;
 use csv::Reader;
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
+use structopt::StructOpt;
 
 use expreval::compile_expression;
+use expreval::compiled::Node;
 use expreval::fieldtype::FieldType;
 use expreval::literal::Literal;
-use expreval::table::{Table, Row};
-use expreval::compiled::Node;
+use expreval::table::{Row, Table};
 
 const DATA: &str = "examples/data/hip_main.csv";
 
@@ -45,7 +45,7 @@ struct HipRow {
   #[serde(rename = "e_VTmag")]
   e_vtmag: Option<f32>,
   #[serde(rename = "B-V")]
-  b_v: Option<f32>
+  b_v: Option<f32>,
 }
 
 impl Row for HipRow {
@@ -171,12 +171,11 @@ impl Row for HipRow {
   }
 }
 
-
 impl Table for HipTable {
   type RowType = HipRow;
 
-  fn col_index(&self, col_name: &str) -> usize {
-    match col_name {
+  fn col_index(&self, col_name: &str) -> Result<u16, String> {
+    Ok(match col_name {
       "HIP" => 0,
       "Proxy" => 1,
       "Vmag" => 2,
@@ -190,11 +189,11 @@ impl Table for HipTable {
       "e_VTmag" => 10,
       "B-V" => 11,
       _ => panic!("Unknown colname: {}", col_name),
-    }
+    })
   }
 
-  fn datatype(&self, col_index: u16) -> FieldType {
-    match col_index {
+  fn datatype(&self, col_index: u16) -> Result<FieldType, String> {
+    Ok(match col_index {
       0 => FieldType::U32,
       1 => FieldType::Opt(Box::new(FieldType::Char)),
       2 => FieldType::Opt(Box::new(FieldType::F32)),
@@ -208,7 +207,7 @@ impl Table for HipTable {
       10 => FieldType::Opt(Box::new(FieldType::F32)),
       11 => FieldType::Opt(Box::new(FieldType::F32)),
       _ => panic!("Out of bound index: {}!", col_index),
-    }
+    })
   }
 }
 
@@ -223,7 +222,10 @@ fn read(mut table: HipTable) -> Result<HipTable, Box<dyn Error>> {
 }
 
 #[derive(StructOpt, Debug)]
-#[structopt(name = "csv_struct", about = "Additional columns or row selection from a well known CSV file.")]
+#[structopt(
+  name = "csv_struct",
+  about = "Additional columns or row selection from a well known CSV file."
+)]
 pub struct Args {
   #[structopt(subcommand)]
   mode: Mode,
@@ -233,13 +235,9 @@ pub struct Args {
 #[structopt(name = "mode", about = "Expression mode")]
 pub enum Mode {
   #[structopt(name = "filter")]
-  Filter {
-    exp: String
-  },
+  Filter { exp: String },
   #[structopt(name = "newcol")]
-  NewCol{
-    exp: String
-  },
+  NewCol { exp: String },
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -250,10 +248,10 @@ fn main() -> Result<(), Box<dyn Error>> {
   // time ./target/release/examples/csv_struct filter '${Proxy} is null' > toto.csv
   // time ./target/release/examples/csv_struct newcol '${BTmag}-${VTmag}' > toto.csv
   // ./target/release/examples/csv_struct newcol '${Proxy} is null ? ${BTmag}-${VTmag} : ${VTmag}-${BTmag}'
-  
+
   let args = Args::from_args();
   match args.mode {
-    Mode::Filter { exp} => {
+    Mode::Filter { exp } => {
       let table = HipTable(Default::default());
       let node = compile_expression(exp.as_str(), &table)?;
       match node {
@@ -265,16 +263,15 @@ fn main() -> Result<(), Box<dyn Error>> {
           }
           wtr.flush()?;
           Ok(())
-        },
+        }
         _ => Err(String::from("Filter error. Expected: boolean expression!")),
       }?;
-    },
+    }
     Mode::NewCol { exp } => {
       let table = HipTable(Default::default());
       let node = compile_expression(exp.as_str(), &table)?;
       match node {
         Node::OptF32(f) => {
-
           #[derive(Debug, Serialize, Deserialize)]
           struct WithAddedCol {
             //#[serde(flatten)]
@@ -282,7 +279,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             #[serde(rename = "newcol")]
             add: Option<f32>,
           }
-          
+
           let mut table = read(table)?;
           // let mut wtr = csv::Writer::from_writer(io::stdout());
           let mut wtr = csv::WriterBuilder::new()
@@ -290,14 +287,16 @@ fn main() -> Result<(), Box<dyn Error>> {
             .from_writer(io::stdout());
           for r in table.0.drain(..) {
             let res: Option<f32> = f(&r);
-            wtr.serialize(&WithAddedCol{ org: r, add: res})?;
+            wtr.serialize(&WithAddedCol { org: r, add: res })?;
           }
           wtr.flush()?;
           Ok(())
-        },
-        _ => Err(String::from("New col error. Expected: OptionF32 expression!")),
+        }
+        _ => Err(String::from(
+          "New col error. Expected: OptionF32 expression!",
+        )),
       }?;
-    },
+    }
   }
   Ok(())
 }

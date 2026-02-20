@@ -21,14 +21,14 @@
 use std::{cell::Cell, rc::Rc, str};
 
 use nom::{
+  IResult,
   branch::alt,
   bytes::complete::tag_no_case,
   character::complete::{char, space0},
   combinator::map,
-  error::{convert_error, ParseError, VerboseError},
+  error::{ParseError, VerboseError, convert_error},
   multi::many1,
   sequence::{delimited, tuple},
-  IResult,
 };
 
 mod arithmetic_op;
@@ -48,19 +48,19 @@ mod var_func;
 
 use crate::{
   bitwise_op::BitOperator,
-  compiled::{compile, Node},
+  compiled::{Node, compile},
   table::{Table, TableExp},
 };
 
 use self::{
-  arithmetic_op::{parse_arithmetic_op, ArithmeticOperator, UnaryArithmeticOperator},
+  arithmetic_op::{ArithmeticOperator, UnaryArithmeticOperator, parse_arithmetic_op},
   branch::Branch,
   cast::Cast,
   func::Func,
   literal::Literal,
   logical_op::{LogicalOperator, UnaryLogicalOperator},
   relational_op::{RelationalOperator, UnaryRelationalOperator},
-  var::{parse_sql_colname, Variable},
+  var::{Variable, parse_sql_colname},
   var_func::{VarFunc, VarFuncImpl},
 };
 
@@ -424,9 +424,7 @@ impl<'a> ShuntingYard<'a> {
   }
 
   fn new_branch(&mut self) {
-    self
-      .branches
-      .push(std::mem::take(&mut self.branch));
+    self.branches.push(std::mem::take(&mut self.branch));
   }
 
   fn pop_branch(&mut self) -> Result<Vec<Token<'a>>, String> {
@@ -535,10 +533,10 @@ pub fn shunting_yard<'a>(tokens: Vec<Token<'a>>) -> Result<Vec<Token<'a>>, Strin
         }
         sy.new_branch(); // starts eval=false branch
         sy.push_op(token); // push the ':' to the operator branch
-                           // only coma has an higher precedence
-                           // push the ':' to the operator branch ?
-                           // End of the branch when we encounter the ':' on the operator stack?
-                           //   after a ')' or a ',' ?
+        // only coma has an higher precedence
+        // push the ':' to the operator branch ?
+        // End of the branch when we encounter the ':' on the operator stack?
+        //   after a ')' or a ',' ?
 
         // Then stars the second part of the branch
         // From here, all literal pushed on the `bfalse` output stack
@@ -758,10 +756,14 @@ pub fn multi_eval_expression<'a, T: Table>(
 /// Compile the given according to the given table information.
 /// Remark: This method is the one to be called to evaluate the expression for several table columns.
 /// For a single evaluation, see `eval_expression`.
-pub fn compile_expression<T: Table>(
+pub fn compile_expression<'a, T>(
   expression: &str,
   table: &T,
-) -> Result<Node<T::RowType>, String> {
+) -> Result<Node<'a, T::RowType>, String>
+where
+  T: Table,
+  T::RowType: 'a,
+{
   let tokens = match Token::lex_parse::<VerboseError<_>>(expression) {
     Err(nom::Err::Error(e)) | Err(nom::Err::Failure(e)) => Err(convert_error(expression, e)),
     Err(nom::Err::Incomplete(e)) => Err(format!("Missing data to be parsed: {:?}", e)),
@@ -784,7 +786,7 @@ pub fn compile_expression<T: Table>(
 mod tests {
   use super::*;
   use crate::literal::Literal;
-  use nom::error::{convert_error, VerboseError};
+  use nom::error::{VerboseError, convert_error};
 
   #[test]
   fn test_1() {
@@ -978,7 +980,7 @@ mod tests {
     let s = "2*(${Bmag}-${Vmag}) + 1 / sqrt(-asin(3.5 * $2 - 0.5 * sin(sqrt(2))))";
 
     let tokens = Token::lex_parse::<VerboseError<_>>(s); //.unwrap().1;
-                                                         // println!("Tokens: {:?}", &tokens);
+    // println!("Tokens: {:?}", &tokens);
     match tokens {
       Err(nom::Err::Error(e)) | Err(nom::Err::Failure(e)) => {
         // Err(e) => {

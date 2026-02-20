@@ -1,17 +1,33 @@
 //! Contains parts specific to relational table
 use std::fmt::Debug;
 
-use nom::error::{convert_error, VerboseError};
+use nom::error::{VerboseError, convert_error};
 
-use super::{fieldtype::FieldType, literal::Literal, shunting_yard, var::Variable, Token};
+use super::{Token, fieldtype::FieldType, literal::Literal, shunting_yard, var::Variable};
 
+/// Minimal information needed, by the expression evaluator, on the columns of a table.
+///
+/// # Info
+/// We may remove the `Row` associated type because we may have several representations of
+/// the row for a same table (bytes, array of objects, ...).
+/// We keep here o far to avoid an additional parameter in the 'compiled' methods.
+///
 pub trait Table {
-  type RowType: 'static + Row;
-  fn col_index(&self, col_name: &str) -> usize;
-  fn datatype(&self, col_index: u16) -> FieldType;
-  // fn row_iter() -> Iterator<Item=TableRow>;
+  type RowType: Row;
+
+  /// Returns the index of the first column having the given name.
+  /// If no column is found, returns an error.
+  fn col_index(&self, col_name: &str) -> Result<u16, String>;
+
+  /// Returns the type of the field of given index.
+  /// It the type is not suported by this library, an error is returned.
+  fn datatype(&self, col_index: u16) -> Result<FieldType, String>;
 }
 
+/// Representation of a row, from the point-of-view of the expression evaluator.
+/// # Info
+/// We assume that a field is accessed only once its type is known.
+/// Thus, calling a field with the wrong type may panic.
 pub trait Row {
   fn field(&self, col_index: u16) -> Literal;
   fn field_bool(&self, col_index: u16) -> bool;
@@ -102,16 +118,16 @@ pub(crate) fn parse<'a, T: Table>(expression: &'a str, table: &T) -> Result<Tabl
   for (token_index, token) in postfix_tokens.iter_mut().enumerate() {
     if let Token::Variable(var) = token {
       let field_index = match var {
-        Variable::ColName(cname) => table.col_index(cname) as u16,
-        Variable::ColIndex(cindex) => *cindex,
-      };
+        Variable::ColName(cname) => table.col_index(cname),
+        Variable::ColIndex(cindex) => Ok(*cindex),
+      }?;
       token_and_field_index.push(TokenAndFieldIndex::new(token_index as u16, field_index));
     }
   }
   // Replace Var by Default Literal of the good type (thus only the inside of the literal will need modifications)
   for tfi in token_and_field_index.iter() {
-    postfix_tokens[tfi.token_index as usize] =
-      Token::Literal(Literal::get_default(&table.datatype(tfi.field_index)));
+    let dt = table.datatype(tfi.field_index)?;
+    postfix_tokens[tfi.token_index as usize] = Token::Literal(Literal::get_default(&dt));
   }
   Ok(TableExp {
     postfix_tokens,
@@ -131,16 +147,16 @@ mod tests {
 
   impl Table for DummyTable {
     type RowType = [f32; 3];
-    fn col_index(&self, col_name: &str) -> usize {
-      match col_name {
+    fn col_index(&self, col_name: &str) -> Result<u16, String> {
+      Ok(match col_name {
         "Vmag" => 0,
         "Bmag" => 1,
         _ => unreachable!(),
-      }
+      })
     }
 
-    fn datatype(&self, _col_index: u16) -> FieldType {
-      FieldType::F32
+    fn datatype(&self, _col_index: u16) -> Result<FieldType, String> {
+      Ok(FieldType::F32)
     }
   }
 
@@ -267,8 +283,7 @@ mod tests {
     let sum = rows
       .iter()
       .map(|row| {
-        (2.0_f64 * ((row[1] - row[0]) as f64)
-          + 1.0_f64 / (1.0_f64 + 3.5_f64 * row[2] as f64).sqrt())
+        2.0_f64 * ((row[1] - row[0]) as f64) + 1.0_f64 / (1.0_f64 + 3.5_f64 * row[2] as f64).sqrt()
       })
       .sum::<f64>();
     println!(
