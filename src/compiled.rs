@@ -12,19 +12,19 @@ use astrometry::{
 use cdshealpix::nested::hash;
 
 use super::{
+  Token,
   arithmetic_op::{ArithmeticOperator, Pow, UnaryArithmeticOperator},
   bitwise_op::BitOperator,
   cast::Cast,
   fieldtype::FieldType,
   fmt::Format,
-  func::{haversine_dist_deg, pm_propagate_usual_units, Func},
+  func::{Func, haversine_dist_deg, pm_propagate_usual_units},
   literal::Literal,
   logical_op::{LogicalOperator, UnaryLogicalOperator},
   relational_op::{RelationalOperator, UnaryRelationalOperator},
   table::{Row, Table},
   var::Variable,
   var_func::VarFunc,
-  Token,
 };
 
 /*
@@ -109,23 +109,56 @@ macro_rules! cast_fn {
 }
 
 impl<C: 'static + Row> Node<C> {
+  /// Returns `true` is this `Node` is of type `OptXXX`.
   pub fn is_opt(&self) -> bool {
-    match self {
+    matches!(
+      self,
       Node::OptBool(_)
-      | Node::OptChar(_)
-      | Node::OptU8(_)
-      | Node::OptU16(_)
-      | Node::OptU32(_)
-      | Node::OptU64(_)
-      | Node::OptI8(_)
-      | Node::OptI16(_)
-      | Node::OptI32(_)
-      | Node::OptI64(_)
-      | Node::OptF32(_)
-      | Node::OptF64(_)
-      | Node::OptString(_) => true,
-      _ => false,
-    }
+        | Node::OptChar(_)
+        | Node::OptU8(_)
+        | Node::OptU16(_)
+        | Node::OptU32(_)
+        | Node::OptU64(_)
+        | Node::OptI8(_)
+        | Node::OptI16(_)
+        | Node::OptI32(_)
+        | Node::OptI64(_)
+        | Node::OptF32(_)
+        | Node::OptF64(_)
+        | Node::OptString(_)
+    )
+  }
+
+  ///  Returns `true` is this `Node` is of type integer (u8, i8, u16, ..., i64)
+  /// or optional of integer.
+  pub fn is_int(&self) -> bool {
+    matches!(
+      self,
+      Node::OptU8(_)
+        | Node::OptU16(_)
+        | Node::OptU32(_)
+        | Node::OptU64(_)
+        | Node::OptI8(_)
+        | Node::OptI16(_)
+        | Node::OptI32(_)
+        | Node::OptI64(_)
+        | Node::U8(_)
+        | Node::U16(_)
+        | Node::U32(_)
+        | Node::U64(_)
+        | Node::I8(_)
+        | Node::I16(_)
+        | Node::I32(_)
+        | Node::I64(_)
+    )
+  }
+
+  ///  Returns `true` is this `Node` is of type float (f32, f64) or optional of float.
+  pub fn is_float(&self) -> bool {
+    matches!(
+      self,
+      Node::OptF32(_) | Node::OptF64(_) | Node::F32(_) | Node::F64(_)
+    )
   }
 
   pub fn get_type(&self) -> FieldType {
@@ -299,12 +332,12 @@ impl<C: 'static + Row> Node<C> {
       // Can lose digit!!
       // Node::U16(f) => Ok(Node::I32(Box::new(move |row| f(row) as i32))),
       Node::I8(f) => Ok(Node::I16(Box::new(move |row| f(row) as i16))),
-      Node::I16(f) => Ok(Node::I16(Box::new(move |row| f(row) as i16))),
+      Node::I16(f) => Ok(Node::I16(Box::new(move |row| f(row)))),
       Node::OptU8(f) => Ok(Node::OptI16(Box::new(move |row| f(row).map(|r| r as i16)))),
       // Can lose digit!!
       // Node::OptU16(f) => Ok(Node::OptI32(Box::new(move |row| f(row).map(|r| r as i32)))),
       Node::OptI8(f) => Ok(Node::OptI16(Box::new(move |row| f(row).map(|r| r as i16)))),
-      Node::OptI16(f) => Ok(Node::OptI16(Box::new(move |row| f(row).map(|r| r as i16)))),
+      Node::OptI16(f) => Ok(Node::OptI16(Box::new(move |row| f(row).map(|r| r)))),
       _ => Err(String::from("Unable to transform Node into Node of i16")),
     }
   }
@@ -372,7 +405,7 @@ impl<C: 'static + Row> Node<C> {
       Node::I16(f) => Ok(Node::Bool(Box::new(move |row| f(row) != 0))),
       Node::I32(f) => Ok(Node::Bool(Box::new(move |row| f(row) != 0))),
       Node::I64(f) => Ok(Node::Bool(Box::new(move |row| f(row) != 0))),
-      Node::OptBool(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r)))),
+      Node::OptBool(f) => Ok(Node::OptBool(Box::new(move |row| f(row)))),
       Node::OptChar(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r != 'F')))),
       Node::OptU8(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r != 0)))),
       Node::OptU16(f) => Ok(Node::OptBool(Box::new(move |row| f(row).map(|r| r != 0)))),
@@ -400,7 +433,7 @@ impl<C: 'static + Row> Node<C> {
       Node::OptBool(f) => Ok(Node::OptChar(Box::new(move |row| {
         f(row).map(|r| if r { 'T' } else { 'F' })
       }))),
-      Node::OptChar(f) => Ok(Node::OptChar(Box::new(move |row| f(row).map(|r| r)))),
+      Node::OptChar(f) => Ok(Node::OptChar(Box::new(move |row| f(row)))),
       Node::OptU8(f) => Ok(Node::OptChar(Box::new(move |row| {
         f(row).map(|r| r as char)
       }))),
@@ -523,13 +556,10 @@ fn get_cst_node<T: Table>(literal: &Literal) -> Result<Node<T::RowType>, String>
 
 // VARIABLE
 
-fn get_var_node<T: Table>(var: &Variable, table: &T) -> Result<Node<T::RowType>, String>
-where
-  T: Table,
-{
+fn get_var_node<T: Table>(var: &Variable, table: &T) -> Result<Node<T::RowType>, String> {
   let field_index = match var {
-    Variable::ColName(ref cname) => table.col_index(cname) as u16,
-    Variable::ColIndex(ref cindex) => *cindex,
+    Variable::ColName(cname) => table.col_index(cname) as u16,
+    Variable::ColIndex(cindex) => *cindex,
   };
   let dt = table.datatype(field_index);
   match &dt {
@@ -751,12 +781,12 @@ where
   LT: PartialOrd<RT>,
 {
   match op {
-    RelationalOperator::Lt => Box::new(move |row| left(row).map_or(false, |l| l < right(row))),
-    RelationalOperator::Le => Box::new(move |row| left(row).map_or(false, |l| l <= right(row))),
-    RelationalOperator::Ge => Box::new(move |row| left(row).map_or(false, |l| l >= right(row))),
-    RelationalOperator::Gt => Box::new(move |row| left(row).map_or(false, |l| l > right(row))),
-    RelationalOperator::Eq => Box::new(move |row| left(row).map_or(false, |l| l == right(row))),
-    RelationalOperator::Ne => Box::new(move |row| left(row).map_or(false, |l| l != right(row))),
+    RelationalOperator::Lt => Box::new(move |row| left(row).is_some_and(|l| l < right(row))),
+    RelationalOperator::Le => Box::new(move |row| left(row).is_some_and(|l| l <= right(row))),
+    RelationalOperator::Ge => Box::new(move |row| left(row).is_some_and(|l| l >= right(row))),
+    RelationalOperator::Gt => Box::new(move |row| left(row).is_some_and(|l| l > right(row))),
+    RelationalOperator::Eq => Box::new(move |row| left(row).is_some_and(|l| l == right(row))),
+    RelationalOperator::Ne => Box::new(move |row| left(row).is_some_and(|l| l != right(row))),
   }
 }
 
@@ -772,12 +802,12 @@ where
   LT: PartialOrd<RT>,
 {
   match op {
-    RelationalOperator::Lt => Box::new(move |row| right(row).map_or(false, |r| left(row) < r)),
-    RelationalOperator::Le => Box::new(move |row| right(row).map_or(false, |r| left(row) <= r)),
-    RelationalOperator::Ge => Box::new(move |row| right(row).map_or(false, |r| left(row) >= r)),
-    RelationalOperator::Gt => Box::new(move |row| right(row).map_or(false, |r| left(row) > r)),
-    RelationalOperator::Eq => Box::new(move |row| right(row).map_or(false, |r| left(row) == r)),
-    RelationalOperator::Ne => Box::new(move |row| right(row).map_or(false, |r| left(row) != r)),
+    RelationalOperator::Lt => Box::new(move |row| right(row).is_some_and(|r| left(row) < r)),
+    RelationalOperator::Le => Box::new(move |row| right(row).is_some_and(|r| left(row) <= r)),
+    RelationalOperator::Ge => Box::new(move |row| right(row).is_some_and(|r| left(row) >= r)),
+    RelationalOperator::Gt => Box::new(move |row| right(row).is_some_and(|r| left(row) > r)),
+    RelationalOperator::Eq => Box::new(move |row| right(row).is_some_and(|r| left(row) == r)),
+    RelationalOperator::Ne => Box::new(move |row| right(row).is_some_and(|r| left(row) != r)),
   }
 }
 
@@ -1154,8 +1184,8 @@ where
     Node::OptI64(f) => Ok(Node::OptF64(Box::new(move |row| {
       f(row).map(|r| funcd(r as f64))
     }))),
-    Node::OptF32(f) => Ok(Node::OptF32(Box::new(move |row| f(row).map(|r| funcf(r))))),
-    Node::OptF64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r))))),
+    Node::OptF32(f) => Ok(Node::OptF32(Box::new(move |row| f(row).map(&funcf)))),
+    Node::OptF64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(&funcd)))),
     _ => Err(String::from("Incompatible arg for func")),
   }
 }
@@ -1325,7 +1355,7 @@ where
     Node::OptF32(f) => Ok(Node::OptF64(Box::new(move |row| {
       f(row).map(|r| funcd(r as f64))
     }))),
-    Node::OptF64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(|r| funcd(r))))),
+    Node::OptF64(f) => Ok(Node::OptF64(Box::new(move |row| f(row).map(&funcd)))),
     _ => Err(String::from("Incompatible arg for func")),
   }
 }
@@ -1366,7 +1396,7 @@ where
       O::from_str(f(row).as_str()).ok()
     }))),
     Node::OptString(f) => Ok(O::opt_node_from::<T::RowType>(Box::new(move |row| {
-      f(row).map(|s| O::from_str(s.as_str()).ok()).flatten()
+      f(row).and_then(|s| O::from_str(s.as_str()).ok())
     }))),
     _ => Err(String::from(
       "Optional parse only possible for input String or OptString",
@@ -1470,7 +1500,7 @@ fn compile_recur<T: Table>(
             let val = compile_recur(it, table)?;
             if let Some(&&Token::Literal(Literal::String(fmt))) = it.peek().as_ref() {
               // The format is the same for all rows
-              let formatter = Format::parse(&fmt).map_err(|e| e.to_string())?;
+              let formatter = Format::parse(fmt).map_err(|e| e.to_string())?;
               it.next(); // Consume the peeked token
               match formatter {
                 Format::IntFormat(int_fmt) => match val {
@@ -1518,7 +1548,7 @@ fn compile_recur<T: Table>(
             }?;
             if let Some(&&Token::Literal(Literal::String(fmt))) = it.peek().as_ref() {
               // The format is the same for all rows
-              let formatter = Format::parse(&fmt).map_err(|e| e.to_string())?;
+              let formatter = Format::parse(fmt).map_err(|e| e.to_string())?;
               it.next(); // Consume the peeked token
               match formatter {
                 Format::IntFormat(int_fmt) => match val {
@@ -1786,7 +1816,7 @@ fn compile_recur<T: Table>(
           }
           // IGNORE THIS SO FAR, SIMPLER TO ASK USER TO EXPLICITLY CAST
           // IT IS THE RESPONSIBILITY OF EACH VAR_FUNC TO HANDLE ITS OWN ARGUMENTS
-          // (CAN BE A MIX OF TYPES, INLUDING OR NOT OPT, ...)
+          // (CAN BE A MIX OF TYPES, INCLUDING OR NOT OPT, ...)
           // Check for Option? (if one option, all options)
           // let contains_opt = v.iter().fold(false,|b, n| b || n.is_opt());
           // Check for Stronger type
@@ -1800,16 +1830,51 @@ fn compile_recur<T: Table>(
           }*/
           match vf.vfunc {
             VarFunc::CMin => {
-              // look at common type
+              // Ensures that all nodes have the same type (or Opt of same type)
               todo!()
             }
             VarFunc::CMax => {
-              // look at common type
+              // Ensures that all nodes have the same type (or Opt of same type)
               todo!()
             }
             VarFunc::CAvg => {
-              // look at common type
-              todo!()
+              // Allow for 2 output types: F64 or OptF64
+              // * determine if contains optional
+              let mut contains_opt = false;
+              for node in &v {
+                contains_opt |= node.is_opt();
+              }
+              // * tranforms all node in (Opt)F64
+              let nodes = v
+                .drain(..)
+                .map(|node| node.into_f64())
+                .collect::<Result<Vec<Node<_>>, _>>()?;
+              if contains_opt {
+                Ok(Node::OptF64(Box::new(move |row| {
+                  let (sum, n) = nodes
+                    .iter()
+                    .map(|node| match node {
+                      Node::F64(f) => Some(f(row)),
+                      Node::OptF64(f) => f(row),
+                      _ => unreachable!(), // I  hope an error is raised if Node not transformed
+                    })
+                    .flatten()
+                    .fold((0.0, 0_u16), |(sum, n), val| (sum + val, n + 1));
+                  if n == 0 { None } else { Some(sum / (n as f64)) }
+                })))
+              } else {
+                let n = nodes.len() as f64;
+                Ok(Node::F64(Box::new(move |row| {
+                  nodes
+                    .iter()
+                    .map(|node| match node {
+                      Node::F64(f) => f(row),
+                      _ => unreachable!(), // I  hope an error is raised if Node not transformed
+                    })
+                    .sum::<f64>()
+                    / n
+                })))
+              }
             }
             VarFunc::Concat => {
               v = v
@@ -1911,7 +1976,7 @@ fn compile_recur<T: Table>(
             UnaryRelationalOperator::Like(lop) => match elem {
               Node::String(f) => Ok(Node::Bool(Box::new(move |row| lop.apply(&f(row))))),
               Node::OptString(f) => Ok(Node::Bool(Box::new(move |row| {
-                f(row).map_or(false, |s| lop.apply(&s))
+                f(row).is_some_and(|s| lop.apply(&s))
               }))),
               _ => Err(format!(
                 "Incompatible arg type. Expected: Bool or OptBool. Actual: {:?}",
@@ -2515,18 +2580,10 @@ fn compile_recur<T: Table>(
                 )))
               }
               (Node::OptBool(l), Node::OptBool(r)) => Ok(Node::OptBool(Box::new(move |row| {
-                if f(row) {
-                  l(row)
-                } else {
-                  r(row)
-                }
+                if f(row) { l(row) } else { r(row) }
               }))),
               (Node::OptChar(l), Node::OptChar(r)) => Ok(Node::OptChar(Box::new(move |row| {
-                if f(row) {
-                  l(row)
-                } else {
-                  r(row)
-                }
+                if f(row) { l(row) } else { r(row) }
               }))),
               (Node::OptU8(l), Node::OptU8(r)) => {
                 Ok(Node::OptU8(Box::new(
@@ -2580,11 +2637,7 @@ fn compile_recur<T: Table>(
               }
               (Node::OptString(l), Node::OptString(r)) => {
                 Ok(Node::OptString(Box::new(move |row| {
-                  if f(row) {
-                    l(row)
-                  } else {
-                    r(row)
-                  }
+                  if f(row) { l(row) } else { r(row) }
                 })))
               }
               // compatibility already tested before, but we let this in case we forget a case
