@@ -21,7 +21,7 @@ impl Error for ParseError {
   fn source(&self) -> Option<&(dyn Error + 'static)> {
     match self {
       //ParseError::ParseIntInFmtError(ref e) => Some(e),
-      ParseError::ParseIntError(ref e) => Some(e),
+      ParseError::ParseIntError(e) => Some(e),
       //ParseError::ParseFloatError(ref e) => Some(e),
       //ParseError::Utf8Error(ref e) => Some(e),
       _ => None,
@@ -43,18 +43,18 @@ impl Display for ParseError {
   }
 }
 
-pub(self) fn parse_width(s: &str) -> Result<Option<u8>, ParseError> {
+fn parse_width(s: &str) -> Result<Option<u8>, ParseError> {
   if s.is_empty() {
     Ok(None)
   } else {
     s.parse::<u8>()
-      .map(|v| Some(v))
+      .map(Some)
       .map_err(ParseError::ParseIntError)
   }
 }
 
 // '' / '.prec' / 'width.prec'
-pub(self) fn parse_width_and_prec(s: &str) -> Result<(Option<u8>, Option<u8>), ParseError> {
+fn parse_width_and_prec(s: &str) -> Result<(Option<u8>, Option<u8>), ParseError> {
   match s.split_once(".") {
     None if s.is_empty() => Ok((None, None)),
     // None => Err(ParseError::ParseFmtError(format!("No '.' found in {}", s))),

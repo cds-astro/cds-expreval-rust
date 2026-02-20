@@ -48,8 +48,8 @@ pub enum IntFormat {
 
 impl ToString for IntFormat {
   fn to_string(&self) -> String {
-    match &self {
-      &IntFormat::Decimal { sign, zpad, width } => format!(
+    match self {
+      IntFormat::Decimal { sign, zpad, width } => format!(
         "%{}{}{}d",
         if *sign { "+" } else { "" },
         if *zpad { "0" } else { "" },
@@ -59,14 +59,14 @@ impl ToString for IntFormat {
           "".to_string()
         },
       ),
-      &IntFormat::Binary { width: None } => format!("%b"),
-      &IntFormat::Binary { width: Some(w) } => format!("%0{}b", w),
-      &IntFormat::Octal { width: None } => format!("%o"),
-      &IntFormat::Octal { width: Some(w) } => format!("%0{}o", w),
-      &IntFormat::HexaLow { width: None } => format!("%x"),
-      &IntFormat::HexaLow { width: Some(w) } => format!("%0{}x", w),
-      &IntFormat::HexaUpp { width: None } => format!("%X"),
-      &IntFormat::HexaUpp { width: Some(w) } => format!("%0{}X", w),
+      IntFormat::Binary { width: None } => String::from("%b"),
+      IntFormat::Binary { width: Some(w) } => format!("%0{}b", w),
+      IntFormat::Octal { width: None } => String::from("%o"),
+      IntFormat::Octal { width: Some(w) } => format!("%0{}o", w),
+      IntFormat::HexaLow { width: None } => String::from("%x"),
+      IntFormat::HexaLow { width: Some(w) } => format!("%0{}x", w),
+      IntFormat::HexaUpp { width: None } => String::from("%X"),
+      IntFormat::HexaUpp { width: Some(w) } => format!("%0{}X", w),
     }
   }
 }
@@ -116,45 +116,45 @@ impl IntFormat {
   }
 
   pub fn format<I: Int>(&self, v: I) -> String {
-    match &self {
-      &IntFormat::Decimal {
+    match self {
+      IntFormat::Decimal {
         sign: false,
         zpad: _,
         width: None,
       } => format!("{}", &v), // No padding since no width
-      &IntFormat::Decimal {
+      IntFormat::Decimal {
         sign: true,
         zpad: _,
         width: None,
       } => format!("{:+}", &v), // No padding since no width
-      &IntFormat::Decimal {
+      IntFormat::Decimal {
         sign: false,
         zpad: false,
         width: Some(w),
       } => format!("{:width$}", &v, width = *w as usize),
-      &IntFormat::Decimal {
+      IntFormat::Decimal {
         sign: true,
         zpad: false,
         width: Some(w),
       } => format!("{:+width$}", &v, width = *w as usize),
-      &IntFormat::Decimal {
+      IntFormat::Decimal {
         sign: false,
         zpad: true,
         width: Some(w),
       } => format!("{:0width$}", &v, width = *w as usize),
-      &IntFormat::Decimal {
+      IntFormat::Decimal {
         sign: true,
         zpad: true,
         width: Some(w),
       } => format!("{:+0width$}", &v, width = *w as usize),
-      &IntFormat::Binary { width: None } => format!("0b{:b}", &v),
-      &IntFormat::Binary { width: Some(w) } => format!("{:#0width$b}", &v, width = *w as usize),
-      &IntFormat::Octal { width: None } => format!("{:#o}", &v),
-      &IntFormat::Octal { width: Some(w) } => format!("{:#0width$o}", &v, width = *w as usize),
-      &IntFormat::HexaLow { width: None } => format!("{:#x}", &v),
-      &IntFormat::HexaLow { width: Some(w) } => format!("{:#0width$x}", &v, width = *w as usize),
-      &IntFormat::HexaUpp { width: None } => format!("{:#X}", &v),
-      &IntFormat::HexaUpp { width: Some(w) } => format!("{:#0width$X}", &v, width = *w as usize),
+      IntFormat::Binary { width: None } => format!("0b{:b}", &v),
+      IntFormat::Binary { width: Some(w) } => format!("{:#0width$b}", &v, width = *w as usize),
+      IntFormat::Octal { width: None } => format!("{:#o}", &v),
+      IntFormat::Octal { width: Some(w) } => format!("{:#0width$o}", &v, width = *w as usize),
+      IntFormat::HexaLow { width: None } => format!("{:#x}", &v),
+      IntFormat::HexaLow { width: Some(w) } => format!("{:#0width$x}", &v, width = *w as usize),
+      IntFormat::HexaUpp { width: None } => format!("{:#X}", &v),
+      IntFormat::HexaUpp { width: Some(w) } => format!("{:#0width$X}", &v, width = *w as usize),
     }
   }
 }

@@ -210,11 +210,11 @@ impl Literal {
   }
 
   pub fn add(&self, other: &Literal) -> Result<Literal, String> {
-    ArithmeticOperator::Add.literal_apply(&self, other)
+    ArithmeticOperator::Add.literal_apply(self, other)
   }
 
   pub fn div(&self, other: &Literal) -> Result<Literal, String> {
-    ArithmeticOperator::Div.literal_apply(&self, other)
+    ArithmeticOperator::Div.literal_apply(self, other)
   }
 
   /*pub fn to_none(&self) -> Result<Literal, String> {
@@ -676,7 +676,7 @@ pub fn unescaped_doublequote_0<T, E: ParseError<T>>(input: T) -> IResult<T, T, E
 /// * `"` must be escaped `\"`
 /// * `\` muyst be escaped `\\`
 /// * you can also use: `\n`, `\r`, `\t`, `\a`, `\b`, `\v`, `\f`, `\r`
-fn in_double_quotes<'a, E: ParseError<&'a str>>(buf: &'a str) -> IResult<&str, Cow<'a, str>, E> {
+fn in_double_quotes<'a, E: ParseError<&'a str>>(buf: &'a str) -> IResult<&'a str, Cow<'a, str>, E> {
   let mut n_escape = 0;
   let mut skip = false;
   let mut to = 0;
@@ -737,7 +737,7 @@ fn in_double_quotes<'a, E: ParseError<&'a str>>(buf: &'a str) -> IResult<&str, C
 /// * `'` must be escaped `\'`
 /// * `\` muyst be escaped `\\`
 /// * you can also use: `\n`, `\r`, `\t`, `\a`, `\b`, `\v`, `\f`, `\r`
-fn in_single_quotes<'a, E: ParseError<&'a str>>(buf: &'a str) -> IResult<&str, Cow<'a, str>, E> {
+fn in_single_quotes<'a, E: ParseError<&'a str>>(buf: &'a str) -> IResult<&'a str, Cow<'a, str>, E> {
   let mut n_escape = 0;
   let mut skip = false;
   let mut to = 0;

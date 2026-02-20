@@ -49,10 +49,10 @@ struct TokenAndFieldIndex {
 }
 
 impl TokenAndFieldIndex {
-  fn new(token_index: u16, field_index: u16) -> TokenAndFieldIndex {
-    TokenAndFieldIndex {
-      token_index: token_index as u16,
-      field_index: field_index as u16,
+  fn new(token_index: u16, field_index: u16) -> Self {
+    Self {
+      token_index,
+      field_index,
     }
   }
 }
@@ -102,8 +102,8 @@ pub(crate) fn parse<'a, T: Table>(expression: &'a str, table: &T) -> Result<Tabl
   for (token_index, token) in postfix_tokens.iter_mut().enumerate() {
     if let Token::Variable(var) = token {
       let field_index = match var {
-        Variable::ColName(ref cname) => table.col_index(cname) as u16,
-        Variable::ColIndex(ref cindex) => *cindex,
+        Variable::ColName(cname) => table.col_index(cname) as u16,
+        Variable::ColIndex(cindex) => *cindex,
       };
       token_and_field_index.push(TokenAndFieldIndex::new(token_index as u16, field_index));
     }

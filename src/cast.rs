@@ -4,6 +4,7 @@
 //! * in Rust: `var as type`
 //! * in Java: `(type) var`
 //! * i,n PSQL: `var::type`
+//!
 //! We **do not** support the Java style cast.
 //! We simply ignore the `CAST` function name since its content is the same as in Rust.
 //! So we basically detect th `as type` or `::type`.

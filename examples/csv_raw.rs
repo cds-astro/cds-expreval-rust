@@ -1,25 +1,25 @@
 //! Read a generic CSV line by line without loading data into a struct
 //! and apply the expression on a streaming mode
 
-// Faire un SELECT ... FROM csv_file WHERE 
+// Faire un SELECT ... FROM csv_file WHERE
 // sur fichier CSV en // ?
 
 // https://docs.rs/csv/1.1.3/csv/cookbook/index.html
 
-use std::process;
 use std::error::Error;
+use std::process;
 
-use structopt::StructOpt;
 use csv::StringRecord;
+use structopt::StructOpt;
 
-use expreval::table::{Row, Table};
-use expreval::literal::Literal;
+use expreval::compile_expression;
+use expreval::compiled::Node;
 use expreval::fieldtype::FieldType;
+use expreval::literal::Literal;
+use expreval::table::{Row, Table};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::PathBuf;
-use expreval::compile_expression;
-use expreval::compiled::Node;
 
 const DATA: &str = "examples/data/hip_main.csv";
 
@@ -42,13 +42,15 @@ impl Table for CsvFile {
   }
 }
 
-
 struct DummyRow(StringRecord);
 
 impl Row for DummyRow {
   fn field(&self, col_index: u16) -> Literal {
     Literal::Opt(
-        self.0.get(col_index as usize).map(|s| Literal::String(String::from(s)).into())
+      self
+        .0
+        .get(col_index as usize)
+        .map(|s| Literal::String(String::from(s)).into()),
     )
   }
   fn field_bool(&self, _col_index: u16) -> bool {
@@ -127,17 +129,25 @@ impl Row for DummyRow {
     unimplemented!()
   }
   fn field_opt_str(&self, col_index: u16) -> Option<String> {
-    self.0.get(col_index as usize).map(|s| if s.is_empty() {
-      None
-    } else { 
-      Some(String::from(s))
-    }).flatten()
+    self
+      .0
+      .get(col_index as usize)
+      .map(|s| {
+        if s.is_empty() {
+          None
+        } else {
+          Some(String::from(s))
+        }
+      })
+      .flatten()
   }
 }
 
-
 #[derive(StructOpt, Debug)]
-#[structopt(name = "csv_raw", about = "Columns and row selection from unknown CSV files.")]
+#[structopt(
+  name = "csv_raw",
+  about = "Columns and row selection from unknown CSV files."
+)]
 pub struct Args {
   #[structopt(parse(from_os_str))]
   /// Input file path
@@ -154,10 +164,13 @@ fn example(args: Args) -> Result<(), Box<dyn Error>> {
   let reader = BufReader::new(f);
   let mut rdr = csv::Reader::from_reader(reader);
   let header = rdr.headers()?;
-  let table = CsvFile { header: header.clone()};
+  let table = CsvFile {
+    header: header.clone(),
+  };
   let data = rdr.records();
   let node = compile_expression(
-    args.filter.unwrap_or_else(|| String::from("true")).as_str(), &table
+    args.filter.unwrap_or_else(|| String::from("true")).as_str(),
+    &table,
   )?;
   // Get filter
   let filter = match node {
@@ -170,14 +183,17 @@ fn example(args: Args) -> Result<(), Box<dyn Error>> {
       }
       wtr.flush()?;
       Ok(())*/
-    },
+    }
     _ => Err(String::from("Filter error. Expected: boolean expression!")),
   }?;
   // Get columns
-  let col_nodes = args.col.unwrap_or_else(|| Default::default())
-    .iter().map(|col_exp| compile_expression(col_exp.as_str(), &table))
+  let col_nodes = args
+    .col
+    .unwrap_or_else(|| Default::default())
+    .iter()
+    .map(|col_exp| compile_expression(col_exp.as_str(), &table))
     .collect::<Result<Vec<Node<DummyRow>>, _>>()?;
-  
+
   let mut new_header = StringRecord::from(table.header.iter().collect::<Vec<_>>());
   for (i, _) in col_nodes.iter().enumerate() {
     new_header.push_field(&format!("newcol_{}", (i + 1)));
@@ -212,18 +228,42 @@ fn new_col(node: &Node<DummyRow>, row: &DummyRow) -> String {
     Node::F32(f) => format!("{}", f(row)),
     Node::F64(f) => format!("{}", f(row)),
     Node::String(f) => f(row),
-    Node::OptBool(f) => f(row).map(|r| format!("{}", r)).unwrap_or_else(|| String::from("")),
-    Node::OptChar(f) => f(row).map(|r| format!("{}", r)).unwrap_or_else(|| String::from("")),
-    Node::OptU8(f) => f(row).map(|r| format!("{}", r)).unwrap_or_else(|| String::from("")),
-    Node::OptU16(f) => f(row).map(|r| format!("{}", r)).unwrap_or_else(|| String::from("")),
-    Node::OptU32(f) => f(row).map(|r| format!("{}", r)).unwrap_or_else(|| String::from("")),
-    Node::OptU64(f) => f(row).map(|r| format!("{}", r)).unwrap_or_else(|| String::from("")),
-    Node::OptI8(f) => f(row).map(|r| format!("{}", r)).unwrap_or_else(|| String::from("")),
-    Node::OptI16(f) => f(row).map(|r| format!("{}", r)).unwrap_or_else(|| String::from("")),
-    Node::OptI32(f) => f(row).map(|r| format!("{}", r)).unwrap_or_else(|| String::from("")),
-    Node::OptI64(f) => f(row).map(|r| format!("{}", r)).unwrap_or_else(|| String::from("")),
-    Node::OptF32(f) => f(row).map(|r| format!("{}", r)).unwrap_or_else(|| String::from("")),
-    Node::OptF64(f) => f(row).map(|r| format!("{}", r)).unwrap_or_else(|| String::from("")),
+    Node::OptBool(f) => f(row)
+      .map(|r| format!("{}", r))
+      .unwrap_or_else(|| String::from("")),
+    Node::OptChar(f) => f(row)
+      .map(|r| format!("{}", r))
+      .unwrap_or_else(|| String::from("")),
+    Node::OptU8(f) => f(row)
+      .map(|r| format!("{}", r))
+      .unwrap_or_else(|| String::from("")),
+    Node::OptU16(f) => f(row)
+      .map(|r| format!("{}", r))
+      .unwrap_or_else(|| String::from("")),
+    Node::OptU32(f) => f(row)
+      .map(|r| format!("{}", r))
+      .unwrap_or_else(|| String::from("")),
+    Node::OptU64(f) => f(row)
+      .map(|r| format!("{}", r))
+      .unwrap_or_else(|| String::from("")),
+    Node::OptI8(f) => f(row)
+      .map(|r| format!("{}", r))
+      .unwrap_or_else(|| String::from("")),
+    Node::OptI16(f) => f(row)
+      .map(|r| format!("{}", r))
+      .unwrap_or_else(|| String::from("")),
+    Node::OptI32(f) => f(row)
+      .map(|r| format!("{}", r))
+      .unwrap_or_else(|| String::from("")),
+    Node::OptI64(f) => f(row)
+      .map(|r| format!("{}", r))
+      .unwrap_or_else(|| String::from("")),
+    Node::OptF32(f) => f(row)
+      .map(|r| format!("{}", r))
+      .unwrap_or_else(|| String::from("")),
+    Node::OptF64(f) => f(row)
+      .map(|r| format!("{}", r))
+      .unwrap_or_else(|| String::from("")),
     Node::OptString(f) => f(row).unwrap_or_else(|| String::from("")),
     Node::Array2xF64(_f) => todo!(),
     Node::OptArray2xF64(_f) => todo!(),
@@ -243,42 +283,50 @@ fn main() {
   // examples/data/hip_main.csv
 
   // cargo run --release --example csv_raw -- examples/data/hip_main.csv --filter '${Proxy} is not null'
-/*
-cargo run --release --example csv_raw -- examples/data/hip_main.csv \
-  --filter '${Proxy} is not null' \
-  --col '${HIP}' \
-  --col '${Proxy}' \
-  --col '${Vmag}' \
-  --col '${VarFlag}' \
-  --col '${r_Vmag}' \
-  --col '${RAICRS}' \
-  --col '${DEICRS}' \
-  --col '${BTmag}' \
-  --col '${e_BTmag}' \
-  --col '${VTmag}' \
-  --col '${e_VTmag}' \
-  --col '${B-V}' \
-  --col 'parse_opt_f32(${BTmag})-parse_opt_f32(${VTmag})'
+  /*
+  cargo run --release --example csv_raw -- examples/data/hip_main.csv \
+    --filter '${Proxy} is not null' \
+    --col '${HIP}' \
+    --col '${Proxy}' \
+    --col '${Vmag}' \
+    --col '${VarFlag}' \
+    --col '${r_Vmag}' \
+    --col '${RAICRS}' \
+    --col '${DEICRS}' \
+    --col '${BTmag}' \
+    --col '${e_BTmag}' \
+    --col '${VTmag}' \
+    --col '${e_VTmag}' \
+    --col '${B-V}' \
+    --col 'parse_opt_f32(${BTmag})-parse_opt_f32(${VTmag})'
 
-time ./csv_raw  examples/data/hip_main.csv
+  time ./csv_raw  examples/data/hip_main.csv
 
-time ./csv_raw  examples/data/hip_main.csv \
-  --filter '${Proxy} is not null' \
-  --col '${HIP}' \
-  --col '${Proxy}' \
-  --col '${Vmag}' \
-  --col '${VarFlag}' \
-  --col '${r_Vmag}' \
-  --col '${RAICRS}' \
-  --col '${DEICRS}' \
-  --col '${BTmag}' \
-  --col '${e_BTmag}' \
-  --col '${VTmag}' \
-  --col '${e_VTmag}' \
-  --col '${B-V}' \
-  --col 'parse_opt_f32(${BTmag})-parse_opt_f32(${VTmag})'
+  time ./csv_raw  examples/data/hip_main.csv \
+    --filter '${Proxy} is not null' \
+    --col '${HIP}' \
+    --col '${Proxy}' \
+    --col '${Vmag}' \
+    --col '${VarFlag}' \
+    --col '${r_Vmag}' \
+    --col '${RAICRS}' \
+    --col '${DEICRS}' \
+    --col '${BTmag}' \
+    --col '${e_BTmag}' \
+    --col '${VTmag}' \
+    --col '${e_VTmag}' \
+    --col '${B-V}' \
+    --col 'parse_opt_f32(${BTmag})-parse_opt_f32(${VTmag})'
 
-*/
+  time ./csv_raw  examples/data/hip_main.csv \
+    --filter '${Proxy} is not null' \
+    --col '${HIP}' \
+
+
+  cargo run --release --example csv_raw -- examples/data/hip_main.csv \
+    --col 'hpx(29,parse_f64(${RAICRS}),parse_f64(${DEICRS}))'
+
+  */
 
   let args = Args::from_args();
   if let Err(err) = example(args) {

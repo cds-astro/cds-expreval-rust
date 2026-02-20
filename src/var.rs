@@ -122,7 +122,7 @@ where
 /// and the escape character '\'.
 // pub fn parse_column_name<'a>(buff: &'a [u8]) -> IResult<&[u8], Cow<'a, str>> {
 // pub fn parse_column_name(buff: &str) -> IResult<&str, String> {
-fn parse_column_name<'a, E>(input: &'a str) -> IResult<&str, Cow<'a, str>, E>
+fn parse_column_name<'a, E>(input: &'a str) -> IResult<&'a str, Cow<'a, str>, E>
 where
   E: ParseError<&'a str>,
 {
@@ -131,7 +131,7 @@ where
     "Column Name Expression",
     delimited(tag("${"), cut(in_brackets), char('}')),
   )(input)
-  /* This is exmplained in the JSON nom example
+  /* This is explained in the JSON nom example
   // https://github.com/Geal/nom/blob/5405e1173f1052f7e006dcb0b9cfda2b06557b65/examples/json.rs#L209-L286
    context("Column Name Expression",
     preceded(
@@ -149,7 +149,7 @@ where
 /// * `a\}b` --> `a}b`
 /// * `a\\\}b` --> `a\}b`
 /// * `a\\"b\\\\\}c` --> `a\"b\\\}c`
-fn in_brackets<'a, E: ParseError<&'a str>>(buf: &'a str) -> IResult<&str, Cow<'a, str>, E> {
+fn in_brackets<'a, E: ParseError<&'a str>>(buf: &'a str) -> IResult<&'a str, Cow<'a, str>, E> {
   let mut n_escape = 0;
   let mut skip = false;
   let mut to = 0;

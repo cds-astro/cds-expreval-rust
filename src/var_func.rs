@@ -14,9 +14,9 @@ use super::{literal::Literal, Operator, Stack, Token};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum VarFunc {
-  CMin,   // Min of columns (min in SQL is reserved for aggregation=
-  CMax,   // Max of columns (max in SQL is reserved for aggregation=
-  CAvg,   // Avg of columns (avg in SQL is reserved for aggregation=
+  CMin,   // Min of columns (min in SQL is reserved for aggregation)
+  CMax,   // Max of columns (max in SQL is reserved for aggregation)
+  CAvg,   // Avg of columns (avg in SQL is reserved for aggregation)
   Concat, // String concatenation
 }
 

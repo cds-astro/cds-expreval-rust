@@ -287,7 +287,7 @@ impl<T: Clone> Stack<T> for Vec<T> {
     if self.is_empty() {
       return None;
     }
-    self.get(self.len() - 1).cloned()
+    self.last().cloned()
   }
   fn top1(&self) -> Option<T> {
     if self.len() < 2 {
@@ -426,7 +426,7 @@ impl<'a> ShuntingYard<'a> {
   fn new_branch(&mut self) {
     self
       .branches
-      .push(std::mem::replace(&mut self.branch, Vec::new()));
+      .push(std::mem::take(&mut self.branch));
   }
 
   fn pop_branch(&mut self) -> Result<Vec<Token<'a>>, String> {
@@ -486,7 +486,7 @@ impl<'a> ShuntingYard<'a> {
 /// Then needs a re-analyze to:
 /// * add casts where necessary
 /// * pre-compute what can be pre-computed
-/// (* from here, write LLVM-IR or cranelif-IR code for optimized compiled version?)
+/// * from here, write LLVM-IR or cranelif-IR code for optimized compiled version?
 ///
 /// # Output
 /// - `Vec<Token>`: the token vector
