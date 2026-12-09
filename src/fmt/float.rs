@@ -6,7 +6,7 @@ use std::str::FromStr;
 #[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32")))]
 use libc::{c_char, size_t};
 
-use super::{parse_width_and_prec, ParseError};
+use super::{ParseError, parse_width_and_prec};
 
 pub trait Float:
   Copy + Display + LowerExp + UpperExp + PartialEq + PartialOrd + FromStr<Err = ParseFloatError>
@@ -303,7 +303,7 @@ macro_rules! libc_fmt {
     if n_chars < 0 || n_chars >= OUT_STR_MAX_SIZE as i32 {
       String::from("#undef")
     } else {
-      unsafe { String::from(std::str::from_utf8_unchecked(&out_str[..n_chars as usize])) }
+      String::from_utf8_lossy(&out_str[..n_chars as usize]).into()
     }
   }};
 }
